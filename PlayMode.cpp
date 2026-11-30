@@ -69,9 +69,9 @@ void add_round_rect(std::vector< ColorVertex > &dst, glm::vec2 mn, glm::vec2 mx,
 }
 
 // Soft oval tucked under the feet. The sprite is centered on `center`, so the feet sit at the bottom edge.
-void add_foot_shadow(std::vector< ColorVertex > &verts, glm::vec2 center, glm::vec2 half, glm::u8vec3 color) {
-	float rx = std::max(half.x * 0.88f, 0.42f);
-	float ry = 0.26f;
+void add_foot_shadow(std::vector< ColorVertex > &verts, glm::vec2 center, glm::vec2 half, glm::u8vec3 color, float scale = 1.0f) {
+	float rx = std::max(half.x * 0.88f, 0.42f) * scale;
+	float ry = 0.26f * scale;
 	glm::vec2 foot(center.x, center.y - half.y + ry * 0.12f);
 	glm::u8vec4 core(color.r, color.g, color.b, 235);
 	glm::u8vec4 mid(color.r, color.g, color.b, 180);
@@ -485,8 +485,9 @@ void PlayMode::update(float elapsed) {
 
 	if (paused_ || won_ || lost_) return;
 
-	// Game speed scales only the battle; the camera above keeps using real time.
+	// The clock follows the battle, so 2x speed advances it twice as fast.
 	float battle_elapsed = elapsed * Settings::game_speed;
+	played_seconds_ += battle_elapsed;
 
 	time_ += battle_elapsed;
 
@@ -610,23 +611,25 @@ struct BarPlaces {
 	float side = 0.0f;
 	float coin_cx = 0.0f;
 	float coin_cy = 0.0f;
-	float coin_r = 0.0f;
+	float icon_w = 0.0f;
+	float icon_h = 0.0f;
 	float text_left = 0.0f;
 	float text_h = 0.0f;
 };
 
-BarPlaces bar_places(glm::uvec2 window, float bar_frac) {
+BarPlaces bar_places(glm::uvec2 window, float bar_frac, float icon_aspect) {
 	BarPlaces p;
 	float map_h = float(window.y) * (1.0f - bar_frac);
 	float bar_h = float(window.y) - map_h;
 	float pad = bar_h * 0.16f;
 	p.side = bar_h - pad * 2.0f;
-	p.coin_r = p.side * 0.28f;
+	p.icon_h = p.side * 0.6f;
+	p.icon_w = p.icon_h * std::clamp(icon_aspect, 0.35f, 1.4f);
 	float gap = pad * 0.55f;
 	p.text_h = bar_h * 0.42f;
-	p.coin_cx = pad + p.coin_r;
+	p.coin_cx = pad + p.icon_w * 0.5f;
 	p.coin_cy = map_h + bar_h * 0.5f;
-	p.text_left = p.coin_cx + p.coin_r + gap;
+	p.text_left = p.coin_cx + p.icon_w * 0.5f + gap;
 	constexpr float resource_digits = 3.0f;
 	float text_w = resource_digits * p.text_h;
 
@@ -649,7 +652,7 @@ float PlayMode::map_aspect() const {
 
 bool PlayMode::pointer_on_slot(){
 	if (window_size.x == 0 || window_size.y == 0) return false;
-	BarPlaces slot = bar_places(window_size, bar_frac_);
+	BarPlaces slot = bar_places(window_size, bar_frac_, drop_icon_aspect());
 	int index = 0;
 	for (auto const &anim : characters_) {
 		if (!anim.show_in_bar) continue;
@@ -738,12 +741,15 @@ void PlayMode::place_troop(glm::vec2 spawn_pos) {
 		World::get_world()->troops.push_back(std::make_shared<Collector>(pos, &player_data.blueberry, Team::BLUE));
 	}
 
-	// In the tutorial, troops wait where they're dropped until the player gives the first order,
-	// so the select and move steps aren't chasing a unit that wanders off toward the enemy tree.
-	if (practice_ && lesson_ < 3 && World::get_world()->troops.size() > troops_before) {
-		Order hold;
-		hold.type = OrderType::Hold;
-		World::get_world()->troops.back()->give_order(hold);
+	if (World::get_world()->troops.size() > troops_before) {
+		World::get_world()->troops.back()->begin_sprout();
+		// In the tutorial, troops wait where they're dropped until the player gives the first order,
+		// so the select and move steps aren't chasing a unit that wanders off toward the enemy tree.
+		if (practice_ && lesson_ < 3) {
+			Order hold;
+			hold.type = OrderType::Hold;
+			World::get_world()->troops.back()->give_order(hold);
+		}
 	}
 }
 
@@ -873,6 +879,7 @@ void PlayMode::spawn_practice_enemy() {
 		glm::vec2 pos(map.cell_center(col, row));
 		World::get_world()->troops.push_back(std::make_shared<Brawler>(
 			pos, &player_data.cherry, Team::RED));
+		World::get_world()->troops.back()->begin_sprout();
 		return;
 	}
 }
@@ -1344,6 +1351,17 @@ void PlayMode::load_troop_sprite() {
 void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 	if (troop_vao_ == 0) return;
 
+	// How far above its hover height an orange starts, so the entrance reads as a fall.
+	constexpr float flight_drop = 4.5f;
+	auto drop_lift = [](Troop *troop) {
+		if (!troop->is_sprouting()) return 0.0f;
+		TroopDataAsset const *data = troop->get_data_asset();
+		if (data == nullptr || !data->is_flying) return 0.0f;
+		float t = std::clamp(troop->sprout_progress(), 0.0f, 1.0f);
+		float settle = 1.0f - (1.0f - t) * (1.0f - t);
+		return flight_drop * (1.0f - settle);
+	};
+
 	// Depth is the feet, not the body. +Y is up the screen, so a larger foot y is farther away.
 	auto foot_y = [&](Troop *troop) {
 		float y = troop->get_position().y;
@@ -1354,7 +1372,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		if (!clip.ready()) return y;
 		glm::vec2 center = anim->sprite_center(troop->get_position(), attacking, troop->faces_left());
 		float feet = center.y - clip.half.y;
-		if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) feet += flight_altitude;
+		if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) feet += flight_altitude + drop_lift(troop);
 		return feet;
 	};
 	struct Layered {
@@ -1403,7 +1421,12 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 				color = glm::u8vec3(255, 215, 0);
 			else
 				color = glm::u8vec3(18, 10, 6);
-			add_foot_shadow(shadows, center, half, color);
+			float shadow_scale = 1.0f;
+			if (troop->is_sprouting()) {
+				float t = std::clamp(troop->sprout_progress(), 0.0f, 1.0f);
+				shadow_scale = 1.0f - (1.0f - t) * (1.0f - t);
+			}
+			add_foot_shadow(shadows, center, half, color, shadow_scale);
 		}
 		for (auto target : move_targets) {
 			add_foot_shadow(shadows, glm::vec2(target.first, target.second), glm::vec2(0.0f), glm::u8vec3(255, 0, 0));
@@ -1475,11 +1498,35 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		if (clip.frames[(size_t)frame] == 0) continue;
 		bool face_left = troop->faces_left();
 		glm::vec2 c = anim->sprite_center(troop->get_position(), attacking, face_left);
-		if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) c.y += flight_altitude;
+		bool flying = troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying;
+		float grow = 1.0f;
+		if (troop->is_sprouting()) {
+			float t = std::clamp(troop->sprout_progress(), 0.0f, 1.0f);
+			grow = 1.0f - (1.0f - t) * (1.0f - t);
+		}
 		float u0 = clip.uv_min.x;
 		float u1 = clip.uv_max.x;
 		if (anim->mirrored(face_left)) std::swap(u0, u1);
-		push_quad(layer.y, clip.frames[(size_t)frame], c - clip.half, c + clip.half, u0, u1, clip.uv_min.y, clip.uv_max.y, white);
+		glm::vec2 bl = c - clip.half;
+		glm::vec2 tr = c + clip.half;
+		float v0 = clip.uv_min.y;
+		float v1 = clip.uv_max.y;
+		if (flying) {
+			// Oranges drop in whole, from above their hover height down onto it.
+			c.y += flight_altitude + drop_lift(troop);
+			bl = c - clip.half;
+			tr = c + clip.half;
+		} else if (grow < 1.0f) {
+			// The head clears the ground first. The quad then grows upward
+			// until the feet reach the ground and the whole body is visible.
+			if (grow < 0.02f) continue;
+			float feet = bl.y;
+			float height = tr.y - feet;
+			bl.y = feet;
+			tr.y = feet + height * grow;
+			v0 = v1 - (v1 - clip.uv_min.y) * grow;
+		}
+		push_quad(layer.y, clip.frames[(size_t)frame], bl, tr, u0, u1, v0, v1, white);
 	}
 	if (projectile_tex_ != 0) {
 		for (auto const &projectile : World::get_world()->projectiles) {
@@ -1548,6 +1595,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 			Troop *troop = layer.troop;
 			Team team = troop->get_team();
 			if (team != Team::BLUE && team != Team::RED && team != Team::TREE && team != Team::ENEMY_TREE) continue;
+			if (troop->is_sprouting()) continue;
 			int max_hp = troop->get_max_health();
 			int hp = troop->get_health();
 			if (max_hp <= 0 || hp >= max_hp) continue;
@@ -1643,7 +1691,7 @@ void PlayMode::draw_troop_description() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
 
 	TroopDataAsset const *asset = nullptr;
-	BarPlaces slot = bar_places(window_size, bar_frac_);
+	BarPlaces slot = bar_places(window_size, bar_frac_, drop_icon_aspect());
 	int index = 0;
 	for (auto const &anim : characters_) {
 		if (!anim.show_in_bar) continue;
@@ -1826,15 +1874,17 @@ void PlayMode::draw_unit_stats() {
 	glDisable(GL_BLEND);
 }
 
+std::string match_clock_text(float seconds) {
+	int total = std::max(0, (int)std::floor(seconds));
+	int minutes = total / 60;
+	int secs = total % 60;
+	return std::to_string(minutes) + ":" + (secs < 10 ? "0" : "") + std::to_string(secs);
+}
+
 void PlayMode::draw_match_clock() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
 
-	int remain = (int)std::ceil(World::get_world()->match_time_remaining);
-	if (remain < 0) remain = 0;
-	int minutes = remain / 60;
-	int seconds = remain % 60;
-	std::string text = std::to_string(minutes) + ":" + (seconds < 10 ? "0" : "") + std::to_string(seconds);
-	bool urgent = remain <= 60;
+	std::string text = match_clock_text(played_seconds_);
 
 	float text_px = float(window_size.y) * 0.04f;
 	float advance = 0.0f;
@@ -1850,8 +1900,8 @@ void PlayMode::draw_match_clock() {
 	glm::vec2 mn(-(text_w * 0.5f + pad_x) * px_w, cy - (text_px * 0.5f + pad_y) * px_h);
 	glm::vec2 mx( (text_w * 0.5f + pad_x) * px_w, cy + (text_px * 0.5f + pad_y) * px_h);
 
-	glm::u8vec4 fill = urgent ? glm::u8vec4(176, 42, 48, 240) : glm::u8vec4(236, 222, 186, 235);
-	glm::u8vec4 glyph = urgent ? glm::u8vec4(255, 236, 196, 255) : glm::u8vec4(27, 16, 18, 255);
+	glm::u8vec4 fill(236, 222, 186, 235);
+	glm::u8vec4 glyph(27, 16, 18, 255);
 	std::vector< ColorVertex > mesh;
 	add_round_rect(mesh, mn, mx, pad_y * px_w, pad_y * px_h, glm::u8vec4(27, 16, 18, 255));
 	float inset = text_px * 0.06f;
@@ -1884,7 +1934,7 @@ void PlayMode::draw_defeat_overlay() {
 	draw_end_overlay("DEFEAT!", glm::u8vec4(214, 64, 48, 255));
 }
 
-void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color) {
+void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color, std::string const &detail) {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
 
 	glm::u8vec4 dim(12, 6, 4, 150);
@@ -1957,6 +2007,21 @@ void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color) {
 			0.0f
 		);
 		renderer.draw_text(*ui_font, restart_label, restart_at, glm::vec3(restart_sx, 0.0f, 0.0f), glm::vec3(0.0f, restart_sy, 0.0f), glm::u8vec4(255, 236, 196, 255));
+
+		if (!detail.empty()) {
+			float detail_h = 0.055f;
+			float detail_advance = 0.0f;
+			ui_font->layout(detail, &detail_advance);
+			float detail_px = (detail_h * 0.5f * float(window_size.y)) / float(ui_font->pixel_height);
+			float detail_sx = detail_px * px_w;
+			float detail_sy = detail_px * px_h;
+			glm::vec3 detail_at(
+				-0.5f * detail_advance * detail_sx,
+				-0.28f - kFontCapCenter * detail_h,
+				0.0f
+			);
+			renderer.draw_text(*ui_font, detail, detail_at, glm::vec3(detail_sx, 0.0f, 0.0f), glm::vec3(0.0f, detail_sy, 0.0f), glm::u8vec4(255, 236, 196, 255));
+		}
 	}
 	glDisable(GL_BLEND);
 }
@@ -2048,6 +2113,11 @@ void PlayMode::draw_pause_overlay() {
 	glDisable(GL_BLEND);
 }
 
+float PlayMode::drop_icon_aspect() const {
+	if (water_half_.y <= 1e-4f) return 0.72f;
+	return water_half_.x / water_half_.y;
+}
+
 void PlayMode::draw_bar() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
 
@@ -2069,7 +2139,7 @@ void PlayMode::draw_bar() {
 		{glm::vec3(-1.0f, y1, 0.0f), lip},
 	};
 
-	BarPlaces place = bar_places(window_size, bar_frac_);
+	BarPlaces place = bar_places(window_size, bar_frac_, drop_icon_aspect());
 	float side = place.side;
 	auto ndc_x = [&](float x) { return (x / float(window_size.x)) * 2.0f - 1.0f; };
 	auto ndc_y = [&](float y) { return 1.0f - (y / float(window_size.y)) * 2.0f; };
@@ -2198,29 +2268,33 @@ void PlayMode::draw_bar() {
 		glDisable(GL_BLEND);
 	}
 
-	float coin_cx = ndc_x(place.coin_cx);
 	float coin_cy = ndc_y(place.coin_cy);
-	float coin_rx = ndc_w(place.coin_r);
-	float coin_ry = ndc_h(place.coin_r);
-	glm::u8vec4 gold(232, 176, 48, 255);
-	constexpr int segs = 16;
-	ColorVertex coin[segs * 3];
-	for (int i = 0; i < segs; ++i) {
-		float a0 = float(i) / float(segs) * 6.2831853f;
-		float a1 = float(i + 1) / float(segs) * 6.2831853f;
-		coin[i * 3 + 0] = {glm::vec3(coin_cx, coin_cy, 0.0f), gold};
-		coin[i * 3 + 1] = {glm::vec3(coin_cx + std::cos(a0) * coin_rx, coin_cy + std::sin(a0) * coin_ry, 0.0f), gold};
-		coin[i * 3 + 2] = {glm::vec3(coin_cx + std::cos(a1) * coin_rx, coin_cy + std::sin(a1) * coin_ry, 0.0f), gold};
+	if (water_tex_ != 0) {
+		glm::vec2 drop_center(ndc_x(place.coin_cx), coin_cy);
+		glm::vec2 drop_half(ndc_w(place.icon_w * 0.5f), ndc_h(place.icon_h * 0.5f));
+		draw_sprite(glm::mat4(1.0f), drop_center, drop_half, glm::u8vec4(0, 0, 0, 255), water_tex_, water_uv_min_, water_uv_max_);
+
+		World *world = World::get_world();
+		float interval = std::max(world->regeneration_interval, 1e-4f);
+		float timer = std::clamp(world->regeneration_timer, 0.0f, interval);
+		float fill = 1.0f - timer / interval;
+		float sx = float(drawable_size.x) / float(std::max(window_size.x, 1u));
+		float sy = float(drawable_size.y) / float(std::max(window_size.y, 1u));
+		float icon_left = place.coin_cx - place.icon_w * 0.5f;
+		float icon_bottom = place.coin_cy + place.icon_h * 0.5f;
+		int fill_h = (int)std::ceil(fill * place.icon_h * sy);
+		if (fill_h > 0) {
+			glEnable(GL_SCISSOR_TEST);
+			glScissor(
+				(int)std::floor(icon_left * sx),
+				(int)std::floor((float(window_size.y) - icon_bottom) * sy),
+				std::max(1, (int)std::ceil(place.icon_w * sx)),
+				fill_h
+			);
+			draw_sprite(glm::mat4(1.0f), drop_center, drop_half, glm::u8vec4(255, 255, 255, 255), water_tex_, water_uv_min_, water_uv_max_);
+			glDisable(GL_SCISSOR_TEST);
+		}
 	}
-	glBindBuffer(GL_ARRAY_BUFFER, bar_vbo_);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(coin), coin, GL_DYNAMIC_DRAW);
-	glUseProgram(color_program->program);
-	glBindVertexArray(bar_vao_);
-	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
-	glDrawArrays(GL_TRIANGLES, 0, segs * 3);
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glUseProgram(0);
 
 	std::string label = std::to_string(World::get_world()->get_player_resources());
 	float text_h = ndc_h(place.text_h);
@@ -2256,10 +2330,10 @@ void PlayMode::draw_bar() {
 			bool mark_slot = lesson_ != 5 && slot_index == want;
 			bool mark_stock = lesson_ == 5 && slot_index == 0;
 			if (mark_slot || mark_stock) {
-				float x = mark_stock ? (place.coin_cx - place.coin_r) : bar_slot_x(place, slot_index);
+				float x = mark_stock ? (place.coin_cx - place.icon_w * 0.5f) : bar_slot_x(place, slot_index);
 				float w = mark_stock ? (place.text_left + place.text_h * 1.6f) - x : side;
-				float top = mark_stock ? place.coin_cy - place.coin_r : place.slot_y;
-				float bot = mark_stock ? place.coin_cy + place.coin_r : place.slot_y + side;
+				float top = mark_stock ? place.coin_cy - place.icon_h * 0.5f : place.slot_y;
+				float bot = mark_stock ? place.coin_cy + place.icon_h * 0.5f : place.slot_y + side;
 				float grow = 6.0f + 4.0f * std::sin(time_ * 5.0f);
 				glm::vec2 mn(ndc_x(x - grow), ndc_y(bot + grow));
 				glm::vec2 mx(ndc_x(x + w + grow), ndc_y(top - grow));

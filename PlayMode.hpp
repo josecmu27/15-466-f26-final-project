@@ -60,12 +60,13 @@ struct PlayMode : Mode {
 	void draw_troops(glm::mat4 const &clip_from_world);
 	void draw_sprite(glm::mat4 const &clip, glm::vec2 center, glm::vec2 half, glm::u8vec4 color, GLuint tex, glm::vec2 uv_min, glm::vec2 uv_max);
 	void draw_bar();
+	float drop_icon_aspect() const;
 	void draw_pause_overlay();
 	void draw_unit_stats();
 	void draw_match_clock();
 	void draw_victory_overlay();
 	void draw_defeat_overlay();
-	void draw_end_overlay(std::string const &label, glm::u8vec4 color);
+	void draw_end_overlay(std::string const &label, glm::u8vec4 color, std::string const &detail = "");
 
 	// Freezes the battle; troops can still be placed while paused.
 	bool paused_ = false;
@@ -75,6 +76,8 @@ struct PlayMode : Mode {
 	std::weak_ptr< Troop > enemy_tree_;
 	bool won_ = false;
 	bool lost_ = false;
+	// Battle seconds the match has been running. 2x speed counts twice as fast. Pause and the end screen do not add to it.
+	float played_seconds_ = 0.0f;
 	bool restart_ = false;
 	bool to_title_ = false;
 

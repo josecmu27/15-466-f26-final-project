@@ -54,6 +54,8 @@ protected:
     // Manual Movement
     bool selected = false;
     Order order;
+    float sprout_ = 1.0f;
+    static constexpr float sprout_duration = 0.45f;
     
 public:
     Troop(glm::vec2 position_, TroopDataAsset* data_, Team team_) : 
@@ -104,6 +106,15 @@ public:
     void set_pose(unsigned char next) { pose = next; }
     bool faces_left() const { return face_left; }
     void set_face_left(bool left) { face_left = left; }
+
+    // 0 until begin_sprout, then rises to 1. The head clears the ground first, then the body.
+    void begin_sprout() { sprout_ = 0.0f; }
+    void advance_sprout(float elapsed) {
+        if (sprout_ >= 1.0f) return;
+        sprout_ = std::min(1.0f, sprout_ + elapsed / sprout_duration);
+    }
+    bool is_sprouting() const { return sprout_ < 1.0f; }
+    float sprout_progress() const { return sprout_; }
 
 
     /************************ Orders & Selection ******************* */

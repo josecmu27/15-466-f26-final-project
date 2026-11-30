@@ -304,11 +304,13 @@ bool SpawnDirector::spawn_troop(TroopType type, glm::vec2 spawn_pos) {
 		if (available < director_data->cherry.resource_cost) return false;
 		world->subtract_director_resources(director_data->cherry.resource_cost);
 		world->troops.push_back(std::make_shared<Brawler>(pos, &director_data->cherry, Team::RED));
+		world->troops.back()->begin_sprout();
 		return true;
 	} else if (type == TroopType::BANANA_RANGED) {
 		if (available < director_data->banana.resource_cost) return false;
 		world->subtract_director_resources(director_data->banana.resource_cost);
 		world->troops.push_back(std::make_shared<Ranged>(pos, &director_data->banana, Team::RED));
+		world->troops.back()->begin_sprout();
 		return true;
 	} else if (type == TroopType::PINEAPPLE_HEALER) {
 		if (available < director_data->pineapple.resource_cost) {
@@ -316,16 +318,19 @@ bool SpawnDirector::spawn_troop(TroopType type, glm::vec2 spawn_pos) {
         }
 		world->subtract_director_resources(director_data->pineapple.resource_cost);
 		world->troops.push_back(std::make_shared<Healer>(pos, &director_data->pineapple, Team::RED));
+		world->troops.back()->begin_sprout();
 		return true;
 	} else if (type == TroopType::ORANGE_FLYER) {
 		if (available < director_data->orange.resource_cost) return false;
 		world->subtract_director_resources(director_data->orange.resource_cost);
 		world->troops.push_back(std::make_shared<Flyer>(pos, &director_data->orange, Team::RED));
+		world->troops.back()->begin_sprout();
 		return true;
 	} else if (type == TroopType::BLUEBERRY_COLLECTOR) {
 		if (available < director_data->blueberry.resource_cost) return false;
 		world->subtract_director_resources(director_data->blueberry.resource_cost);
 		world->troops.push_back(std::make_shared<Collector>(pos, &director_data->blueberry, Team::RED));
+		world->troops.back()->begin_sprout();
 		return true;
 	}
 

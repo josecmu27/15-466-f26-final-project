@@ -22,6 +22,12 @@ void World::update(float elapsed)
 
     for (auto &troop : troops){
         if (!troop || troop->is_dead()) continue;
+        troop->advance_sprout(elapsed);
+        // Stay planted until the body has grown out of the ground.
+        if (troop->is_sprouting()) {
+            troop->add_walk_time(elapsed);
+            continue;
+        }
         glm::vec2 before = troop->get_position();
 
         troop->update(elapsed);
