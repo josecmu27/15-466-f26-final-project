@@ -32,6 +32,9 @@ void paint_polygon(Mesh &dst, std::vector< glm::vec2 > const &pts, glm::u8vec4 c
 // Thick outline: one quad per segment plus a small fan at each joint so corners stay round.
 void paint_outline(Mesh &dst, std::vector< glm::vec2 > const &pts, float width, glm::u8vec4 color, bool closed);
 std::vector< glm::vec2 > round_rect(glm::vec2 mn, glm::vec2 mx, float rad, int segs);
+std::vector< glm::vec2 > circle(glm::vec2 center, float radius, int segs);
+// Cog outline: `teeth` teeth reaching out to outer_r from a body of radius root_r.
+std::vector< glm::vec2 > gear(glm::vec2 center, float outer_r, float root_r, int teeth);
 
 // The title screen's button: an ink drop shadow, the rounded body, and an ink outline.
 // `lift` moves the body (up on hover, down while pressed); the shadow stays put.

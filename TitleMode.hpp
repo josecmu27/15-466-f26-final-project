@@ -13,6 +13,7 @@
 
 #include "Mode.hpp"
 #include "GL.hpp"
+#include "SettingsPanel.hpp"
 #include "UiDraw.hpp"
 
 #include <glm/glm.hpp>
@@ -30,9 +31,6 @@ struct TitleMode : Mode {
 
 	using Vertex = UiDraw::Vertex;
 
-	// Clickable things on the settings panel.
-	enum class Control { None, MusicDown, MusicUp, SfxDown, SfxUp, Fullscreen, Film, Speed, Back };
-
 private:
 	float time_ = 0.0f; // drives the film grain/scratch flicker
 	bool start_requested_ = false;
@@ -48,11 +46,7 @@ private:
 	Button pressing_ = Button::None; // button the left mouse went down on
 
 	// While the settings panel is open it takes all input; the main buttons are inert.
-	bool settings_open_ = false;
-	Control control_hover_ = Control::None;
-	Control control_pressing_ = Control::None;
-	Control control_at(glm::vec2 ui) const;
-	void apply(Control control);
+	SettingsPanel settings_;
 
 	// Tight-cropped character used as a poster figure on the title screen.
 	struct Portrait {

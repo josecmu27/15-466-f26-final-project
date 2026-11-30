@@ -70,6 +70,34 @@ std::vector< glm::vec2 > round_rect(glm::vec2 mn, glm::vec2 mx, float rad, int s
 	return pts;
 }
 
+std::vector< glm::vec2 > circle(glm::vec2 center, float radius, int segs) {
+	std::vector< glm::vec2 > pts;
+	for (int i = 0; i < segs; ++i) {
+		float a = float(i) / float(segs) * kTau;
+		pts.push_back(center + radius * glm::vec2(std::cos(a), std::sin(a)));
+	}
+	return pts;
+}
+
+std::vector< glm::vec2 > gear(glm::vec2 center, float outer_r, float root_r, int teeth) {
+	std::vector< glm::vec2 > pts;
+	float period = kTau / float(teeth);
+	auto at = [&](float a, float r) { return center + r * glm::vec2(std::cos(a), std::sin(a)); };
+	for (int t = 0; t < teeth; ++t) {
+		float a = float(t) * period + kTau / 4.0f; // a tooth points straight up
+		// Each tooth is a little narrower at the tip than at its base.
+		float base = period * 0.26f;
+		float tip = period * 0.18f;
+		pts.push_back(at(a - base, root_r));
+		pts.push_back(at(a - tip, outer_r));
+		pts.push_back(at(a + tip, outer_r));
+		pts.push_back(at(a + base, root_r));
+		// Round the gap between teeth along the root circle.
+		pts.push_back(at(a + period * 0.5f, root_r));
+	}
+	return pts;
+}
+
 void paint_button(Mesh &dst, glm::vec2 center, glm::vec2 half, glm::vec2 lift, glm::u8vec4 fill) {
 	auto body = round_rect(center - half + lift, center + half + lift, 0.05f, 4);
 	auto shadow = round_rect(center - half + glm::vec2(0.0f, -0.02f), center + half + glm::vec2(0.0f, -0.02f), 0.05f, 4);

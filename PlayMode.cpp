@@ -178,44 +178,24 @@ static const float troop_size = 0.7f;
 static glm::vec2 restart_center() { return glm::vec2(0.0f, -0.42f); }
 static glm::vec2 restart_half() { return glm::vec2(0.26f, 0.065f); }
 
-struct MatchButton {
-	int id = 0;
-	char const *label = "";
-	float x0 = 0.0f;
-	float y0 = 0.0f;
-	float x1 = 0.0f;
-	float y1 = 0.0f;
+// The settings gear in the top-right corner of the map, in window pixels (y grows down).
+struct GearPlace {
+	glm::vec2 center = glm::vec2(0.0f);
+	float radius = 0.0f;
 };
 
-// TITLE and RESTART, right-aligned in the bottom bar. y grows down, in window pixels.
-void match_button_boxes(glm::uvec2 window, MatchButton out[2]) {
-	float bar_h = float(window.y) * PlayMode::bar_frac_;
-	float pad = bar_h * 0.18f;
-	float gap = pad * 0.5f;
-	float bh = bar_h - pad * 2.0f;
-	float y0 = float(window.y) - bar_h + pad;
-	float text_h = bh * 0.46f;
-	auto width_for = [&](char const *label) {
-		float advance = 0.0f;
-		ui_font->layout(label, &advance);
-		float text_w = advance * (text_h / float(std::max(ui_font->pixel_height, 1u)));
-		return text_w + bh * 0.7f;
-	};
-	float right = float(window.x) - pad;
-	float restart_w = width_for("RESTART");
-	float title_w = width_for("TITLE");
-	out[1] = {1, "RESTART", right - restart_w, y0, right, y0 + bh};
-	out[0] = {0, "TITLE", out[1].x0 - gap - title_w, y0, out[1].x0 - gap, y0 + bh};
+static GearPlace gear_place(glm::uvec2 window) {
+	GearPlace g;
+	g.radius = float(window.y) * 0.034f;
+	float margin = float(window.y) * 0.022f;
+	g.center = glm::vec2(float(window.x) - margin - g.radius, margin + g.radius);
+	return g;
 }
 
-int match_button_at(glm::vec2 mouse, glm::uvec2 window) {
-	if (window.x == 0 || window.y == 0) return -1;
-	MatchButton boxes[2];
-	match_button_boxes(window, boxes);
-	for (MatchButton const &box : boxes) {
-		if (mouse.x >= box.x0 && mouse.x <= box.x1 && mouse.y >= box.y0 && mouse.y <= box.y1) return box.id;
-	}
-	return -1;
+bool PlayMode::pointer_on_gear(glm::vec2 at) const {
+	if (window_size.x == 0 || window_size.y == 0) return false;
+	GearPlace g = gear_place(window_size);
+	return glm::distance(at, g.center) <= g.radius * 1.1f;
 }
 
 static bool pointer_on_restart(glm::vec2 mouse, glm::uvec2 window) {
@@ -260,6 +240,10 @@ static bool troop_overlaps(glm::vec2 pos, glm::vec2 mn, glm::vec2 mx) {
 
 bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_) {
 	window_size = window_size_;
+	// While the settings card is open it takes clicks and key presses (Escape closes it).
+	// Key releases still come through, so a held pan key doesn't get stuck.
+	if (evt.type == SDL_EVENT_MOUSE_MOTION) mouse = glm::vec2(evt.motion.x, evt.motion.y);
+	if (settings_.handle_event(evt, window_size)) return true;
 	if (evt.type == SDL_EVENT_KEY_DOWN) {
 		switch(evt.key.scancode) {
 			case SDL_SCANCODE_W:
@@ -313,22 +297,19 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 	}
 	if (evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN && evt.button.button == SDL_BUTTON_LEFT) {
 		glm::vec2 at(evt.button.x, evt.button.y);
-		int button = match_button_at(at, window_size);
-		if (button >= 0) {
+		if (pointer_on_gear(at)) {
 			mouse = at;
-			match_pressed_ = button;
+			gear_pressed_ = true;
 			return true;
 		}
 	}
-	if (evt.type == SDL_EVENT_MOUSE_BUTTON_UP && evt.button.button == SDL_BUTTON_LEFT && match_pressed_ >= 0) {
+	if (evt.type == SDL_EVENT_MOUSE_BUTTON_UP && evt.button.button == SDL_BUTTON_LEFT && gear_pressed_) {
 		mouse = glm::vec2(evt.button.x, evt.button.y);
-		int button = match_button_at(mouse, window_size);
-		if (button == match_pressed_) {
+		if (pointer_on_gear(mouse)) {
 			GameAudio::play(GameAudio::Sfx::UiConfirm);
-			if (button == 0) to_title_ = true;
-			else restart_ = true;
+			settings_.open(true);
 		}
-		match_pressed_ = -1;
+		gear_pressed_ = false;
 		dragging_ = false;
 		box_dragging_ = false;
 		return true;
@@ -454,9 +435,15 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 }
 
 void PlayMode::update(float elapsed) {
-	int button_hover = match_button_at(mouse, window_size);
-	if (button_hover != match_hover_ && button_hover >= 0) GameAudio::play(GameAudio::Sfx::UiHover);
-	match_hover_ = button_hover;
+	bool gear_hover = !settings_.is_open() && pointer_on_gear(mouse);
+	if (gear_hover && !gear_hover_) GameAudio::play(GameAudio::Sfx::UiHover);
+	gear_hover_ = gear_hover;
+	settings_.update();
+	switch (settings_.take_request()) {
+		case SettingsPanel::Request::Title: to_title_ = true; break;
+		case SettingsPanel::Request::Restart: restart_ = true; break;
+		case SettingsPanel::Request::None: break;
+	}
 
 	if (to_title_) {
 		auto keep_alive = shared_from_this();
@@ -468,6 +455,7 @@ void PlayMode::update(float elapsed) {
 		Mode::set_current(std::make_shared< PlayMode >(level_ascii, practice_));
 		return;
 	}
+	if (settings_.is_open()) return;
 
 	if (pan_left) camera.x -= elapsed * camera_speed;
 	if (pan_right) camera.x += elapsed * camera_speed;
@@ -575,7 +563,8 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 	if (practice_) draw_practice_banner();
 	if (won_) draw_victory_overlay();
 	else if (lost_) draw_defeat_overlay();
-	draw_match_buttons();
+	draw_gear_button();
+	settings_.draw(drawable_size);
 
 	GL_ERRORS();
 }
@@ -1972,38 +1961,36 @@ void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color) {
 	glDisable(GL_BLEND);
 }
 
-void PlayMode::draw_match_buttons() {
+void PlayMode::draw_gear_button() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
-	MatchButton boxes[2];
-	match_button_boxes(window_size, boxes);
+	GearPlace g = gear_place(window_size);
+	float r = g.radius;
 
-	auto ndc_x = [&](float x) { return (x / float(window_size.x)) * 2.0f - 1.0f; };
-	auto ndc_y = [&](float y) { return 1.0f - (y / float(window_size.y)) * 2.0f; };
-	auto ndc_w = [&](float px) { return px / float(window_size.x) * 2.0f; };
-	auto ndc_h = [&](float px) { return px / float(window_size.y) * 2.0f; };
+	// Built in window pixels (y down), then mapped to clip space so the gear stays round on any window.
+	// It rises a little on hover and sinks while held, like the title screen's buttons.
+	glm::vec2 lift(0.0f);
+	if (gear_hover_) lift.y = gear_pressed_ ? r * 0.06f : -r * 0.08f;
+	glm::vec2 c = g.center + lift;
+	glm::vec2 shadow_at = g.center + glm::vec2(0.0f, r * 0.14f);
+	constexpr int teeth = 8;
+	float root = r * 0.74f;
 
-	std::vector< ColorVertex > mesh;
-	float rad = (boxes[0].y1 - boxes[0].y0) * 0.22f;
-	for (MatchButton const &box : boxes) {
-		float shift = (match_pressed_ == box.id && match_hover_ == box.id) ? 2.0f : 0.0f;
-		glm::vec2 mn(ndc_x(box.x0), ndc_y(box.y1 + shift));
-		glm::vec2 mx(ndc_x(box.x1), ndc_y(box.y0 + shift));
-		bool hot = match_hover_ == box.id;
-		glm::u8vec4 fill = box.id == 1
-			? (hot ? glm::u8vec4(222, 92, 70, 255) : glm::u8vec4(196, 58, 52, 255))
-			: (hot ? glm::u8vec4(255, 244, 220, 255) : glm::u8vec4(236, 222, 186, 255));
-		add_round_rect(mesh, mn, mx, ndc_w(rad), ndc_h(rad), glm::u8vec4(27, 16, 18, 255));
-		float inset = rad * 0.18f;
-		add_round_rect(mesh,
-			mn + glm::vec2(ndc_w(inset), ndc_h(inset)),
-			mx - glm::vec2(ndc_w(inset), ndc_h(inset)),
-			ndc_w(rad), ndc_h(rad), fill);
+	UiDraw::Mesh mesh;
+	UiDraw::paint_polygon(mesh, UiDraw::gear(shadow_at, r, root, teeth), UiDraw::kInk);
+	auto body = UiDraw::gear(c, r, root, teeth);
+	UiDraw::paint_polygon(mesh, body, gear_hover_ ? UiDraw::kPaperLight : UiDraw::kPaperShade);
+	UiDraw::paint_outline(mesh, body, r * 0.12f, UiDraw::kInk, true);
+	UiDraw::paint_polygon(mesh, UiDraw::circle(c, r * 0.30f, 20), UiDraw::kInk);
+
+	for (UiDraw::Vertex &v : mesh) {
+		v.Position.x = (v.Position.x / float(window_size.x)) * 2.0f - 1.0f;
+		v.Position.y = 1.0f - (v.Position.y / float(window_size.y)) * 2.0f;
 	}
 
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	glBindBuffer(GL_ARRAY_BUFFER, bar_vbo_);
-	glBufferData(GL_ARRAY_BUFFER, mesh.size() * sizeof(ColorVertex), mesh.data(), GL_DYNAMIC_DRAW);
+	glBufferData(GL_ARRAY_BUFFER, mesh.size() * sizeof(UiDraw::Vertex), mesh.data(), GL_DYNAMIC_DRAW);
 	glUseProgram(color_program->program);
 	glBindVertexArray(bar_vao_);
 	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
@@ -2011,25 +1998,6 @@ void PlayMode::draw_match_buttons() {
 	glBindVertexArray(0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glUseProgram(0);
-
-	float px_h = 2.0f / float(window_size.y);
-	{
-		TextRenderer renderer(glm::mat4(1.0f));
-		for (MatchButton const &box : boxes) {
-			float shift = (match_pressed_ == box.id && match_hover_ == box.id) ? 2.0f : 0.0f;
-			float advance = 0.0f;
-			ui_font->layout(box.label, &advance);
-			float text_h = (box.y1 - box.y0) * 0.46f;
-			float unit = text_h / float(std::max(ui_font->pixel_height, 1u));
-			float sx = unit * 2.0f / float(window_size.x);
-			float sy = unit * 2.0f / float(window_size.y);
-			float cx = 0.5f * (box.x0 + box.x1);
-			float cy = 0.5f * (box.y0 + box.y1) + shift;
-			glm::vec3 at(ndc_x(cx) - 0.5f * advance * sx, ndc_y(cy) - kFontCapCenter * text_h * px_h, 0.0f);
-			glm::u8vec4 ink = box.id == 1 ? glm::u8vec4(255, 236, 196, 255) : glm::u8vec4(27, 16, 18, 255);
-			renderer.draw_text(*ui_font, box.label, at, glm::vec3(sx, 0.0f, 0.0f), glm::vec3(0.0f, sy, 0.0f), ink);
-		}
-	}
 	glDisable(GL_BLEND);
 }
 

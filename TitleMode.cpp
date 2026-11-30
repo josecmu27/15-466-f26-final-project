@@ -36,48 +36,6 @@ bool inside_button(glm::vec2 ui, glm::vec2 center, glm::vec2 half = kButtonHalf)
 	return d.x <= half.x && d.y <= half.y;
 }
 
-// Settings panel: one row per option, label on the left and its control on the right.
-const float kRowY[5] = {0.34f, 0.17f, 0.0f, -0.17f, -0.34f};
-const float kLabelLeft = -0.80f;
-const float kMinusX = 0.22f;
-const float kValueX = 0.46f;
-const float kPlusX = 0.70f;
-const glm::vec2 kSmallHalf(0.055f, 0.055f);
-const glm::vec2 kToggleHalf(0.25f, 0.055f);
-const glm::vec2 kBackCenter(0.0f, -0.60f);
-
-struct ControlRect {
-	TitleMode::Control id;
-	glm::vec2 center;
-	glm::vec2 half;
-};
-
-std::array< ControlRect, 8 > settings_controls() {
-	using C = TitleMode::Control;
-	return {{
-		{C::MusicDown, glm::vec2(kMinusX, kRowY[0]), kSmallHalf},
-		{C::MusicUp, glm::vec2(kPlusX, kRowY[0]), kSmallHalf},
-		{C::SfxDown, glm::vec2(kMinusX, kRowY[1]), kSmallHalf},
-		{C::SfxUp, glm::vec2(kPlusX, kRowY[1]), kSmallHalf},
-		{C::Fullscreen, glm::vec2(kValueX, kRowY[2]), kToggleHalf},
-		{C::Film, glm::vec2(kValueX, kRowY[3]), kToggleHalf},
-		{C::Speed, glm::vec2(kValueX, kRowY[4]), kToggleHalf},
-		{C::Back, kBackCenter, kButtonHalf},
-	}};
-}
-
-bool control_is_on(TitleMode::Control control) {
-	using C = TitleMode::Control;
-	if (control == C::Fullscreen) return Settings::fullscreen;
-	if (control == C::Film) return Settings::film_effect;
-	if (control == C::Speed) return Settings::game_speed > 1.5f;
-	return false;
-}
-
-std::string percent(float value) {
-	return std::to_string(int(std::lround(value * 100.0f))) + "%";
-}
-
 } // namespace
 
 TitleMode::Portrait TitleMode::load_portrait(std::string const &file) {
@@ -183,47 +141,13 @@ glm::vec2 TitleMode::mouse_ui() const {
 }
 
 TitleMode::Button TitleMode::button_at(glm::vec2 ui) const {
-	if (settings_open_) return Button::None;
+	if (settings_.is_open()) return Button::None;
 	if (inside_button(ui, kLevel1Center)) return Button::Level1;
 	if (inside_button(ui, kLevel2Center)) return Button::Level2;
 	if (inside_button(ui, kHowCenter)) return Button::How;
 	if (inside_button(ui, kSettingsCenter)) return Button::Settings;
 	if (inside_button(ui, kQuitCenter)) return Button::Quit;
 	return Button::None;
-}
-
-TitleMode::Control TitleMode::control_at(glm::vec2 ui) const {
-	if (!settings_open_) return Control::None;
-	for (ControlRect const &rect : settings_controls()) {
-		if (inside_button(ui, rect.center, rect.half)) return rect.id;
-	}
-	return Control::None;
-}
-
-void TitleMode::apply(Control control) {
-	// Volumes move in 10% steps; rounding keeps repeated steps from drifting off the grid.
-	auto step = [](float &value, float delta) {
-		value = std::clamp(std::round((value + delta) * 10.0f) / 10.0f, 0.0f, 1.0f);
-	};
-	switch (control) {
-		case Control::MusicDown: step(Settings::music_volume, -0.1f); GameAudio::refresh_music_volume(); break;
-		case Control::MusicUp: step(Settings::music_volume, 0.1f); GameAudio::refresh_music_volume(); break;
-		case Control::SfxDown: step(Settings::sfx_volume, -0.1f); break;
-		case Control::SfxUp: step(Settings::sfx_volume, 0.1f); break;
-		case Control::Fullscreen:
-			Settings::fullscreen = !Settings::fullscreen;
-			SDL_SetWindowFullscreen(Mode::window, Settings::fullscreen);
-			break;
-		case Control::Film: Settings::film_effect = !Settings::film_effect; break;
-		case Control::Speed: Settings::game_speed = (Settings::game_speed > 1.5f ? 1.0f : 2.0f); break;
-		case Control::Back:
-			settings_open_ = false;
-			control_hover_ = Control::None;
-			break;
-		case Control::None: return;
-	}
-	// Played after the change, so adjusting the effects volume previews the new level.
-	GameAudio::play(GameAudio::Sfx::UiClick);
 }
 
 void TitleMode::quit() {
@@ -235,26 +159,21 @@ void TitleMode::quit() {
 
 bool TitleMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size) {
 	window_size_ = window_size;
-	if (evt.type == SDL_EVENT_MOUSE_MOTION) {
-		mouse_ = glm::vec2(evt.motion.x, evt.motion.y);
+	if (evt.type == SDL_EVENT_MOUSE_MOTION) mouse_ = glm::vec2(evt.motion.x, evt.motion.y);
+	// The panel gets first look; while open it keeps clicks and keys (Escape closes it, not the game).
+	if (settings_.handle_event(evt, window_size)) {
+		pressing_ = Button::None;
 		return true;
 	}
+	if (evt.type == SDL_EVENT_MOUSE_MOTION) return true;
 	if (evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN && evt.button.button == SDL_BUTTON_LEFT) {
 		mouse_ = glm::vec2(evt.button.x, evt.button.y);
 		pressing_ = button_at(mouse_ui());
-		control_pressing_ = control_at(mouse_ui());
 		return true;
 	}
 	// Act on release so PlayMode never sees the click that started it.
 	if (evt.type == SDL_EVENT_MOUSE_BUTTON_UP && evt.button.button == SDL_BUTTON_LEFT) {
 		mouse_ = glm::vec2(evt.button.x, evt.button.y);
-		if (settings_open_) {
-			Control released = control_at(mouse_ui());
-			if (released != Control::None && released == control_pressing_) apply(released);
-			control_pressing_ = Control::None;
-			pressing_ = Button::None;
-			return true;
-		}
 		Button released = button_at(mouse_ui());
 		if (released != Button::None && released == pressing_) {
 			if (released == Button::Level1) {
@@ -270,7 +189,7 @@ bool TitleMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size
 				how_requested_ = true;
 			} else if (released == Button::Settings) {
 				GameAudio::play(GameAudio::Sfx::UiConfirm);
-				settings_open_ = true;
+				settings_.open();
 				hover_ = Button::None;
 			} else {
 				GameAudio::play(GameAudio::Sfx::UiClick);
@@ -281,11 +200,6 @@ bool TitleMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size
 		return true;
 	}
 	if (evt.type == SDL_EVENT_KEY_DOWN) {
-		if (settings_open_) {
-			// Escape backs out of the panel instead of quitting; other keys mustn't start the game behind it.
-			if (evt.key.key == SDLK_ESCAPE) apply(Control::Back);
-			return true;
-		}
 		if (evt.key.key == SDLK_RETURN || evt.key.key == SDLK_KP_ENTER || evt.key.key == SDLK_SPACE) {
 			GameAudio::play(GameAudio::Sfx::UiConfirm);
 			start_requested_ = true;
@@ -305,9 +219,7 @@ void TitleMode::update(float elapsed) {
 	Button was_hovering = hover_;
 	hover_ = button_at(mouse_ui());
 	if (hover_ != was_hovering && hover_ != Button::None) GameAudio::play(GameAudio::Sfx::UiHover);
-	Control was_control = control_hover_;
-	control_hover_ = control_at(mouse_ui());
-	if (control_hover_ != was_control && control_hover_ != Control::None) GameAudio::play(GameAudio::Sfx::UiHover);
+	settings_.update();
 
 	if (how_requested_) {
 		auto keep_alive = shared_from_this();
@@ -394,7 +306,7 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		if (hover_ != button) return glm::vec2(0.0f);
 		return pressing_ == button ? glm::vec2(0.0f, -0.012f) : glm::vec2(0.0f, 0.012f);
 	};
-	if (!settings_open_) {
+	if (!settings_.is_open()) {
 		Mesh controls;
 		// A dark plate so the labels stay readable over the fighters' feet.
 		paint_polygon(controls, round_rect(glm::vec2(-0.52f, -1.04f), glm::vec2(0.52f, -0.23f), 0.08f, 4), glm::u8vec4(16, 10, 12, 215));
@@ -414,64 +326,9 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		draw_bold_text(text, *ui_font, "HOW TO PLAY", kHowCenter + button_lift(Button::How), 0.056f, 0.002f, kInk);
 		draw_bold_text(text, *ui_font, "SETTINGS", kSettingsCenter + button_lift(Button::Settings), 0.056f, 0.002f, kInk);
 		draw_bold_text(text, *ui_font, "QUIT", kQuitCenter + button_lift(Button::Quit), 0.068f, 0.002f, kInk);
-	} else {
-		auto control_lift = [&](Control control) {
-			if (control_hover_ != control) return glm::vec2(0.0f);
-			return control_pressing_ == control ? glm::vec2(0.0f, -0.01f) : glm::vec2(0.0f, 0.01f);
-		};
-
-		Mesh panel;
-		// Dim the poster, then a paper card for the options.
-		glm::u8vec4 dim(10, 6, 8, 170);
-		tri(panel, glm::vec2(-asp, -1.0f), glm::vec2(asp, -1.0f), glm::vec2(asp, 1.0f), dim);
-		tri(panel, glm::vec2(-asp, -1.0f), glm::vec2(asp, 1.0f), glm::vec2(-asp, 1.0f), dim);
-		float card_hw = std::min(asp - 0.06f, 0.98f);
-		glm::vec2 card_min(-card_hw, -0.80f), card_max(card_hw, 0.80f);
-		paint_polygon(panel, round_rect(card_min + glm::vec2(0.02f, -0.02f), card_max + glm::vec2(0.02f, -0.02f), 0.07f, 4), kInk);
-		auto card = round_rect(card_min, card_max, 0.07f, 4);
-		paint_polygon(panel, card, kPaperLight);
-		paint_outline(panel, card, 0.018f, kInk, true);
-
-		for (ControlRect const &rect : settings_controls()) {
-			bool on = control_is_on(rect.id);
-			glm::vec2 lift = control_lift(rect.id);
-			auto body = round_rect(rect.center - rect.half + lift, rect.center + rect.half + lift, 0.035f, 3);
-			auto shadow = round_rect(rect.center - rect.half + glm::vec2(0.0f, -0.016f), rect.center + rect.half + glm::vec2(0.0f, -0.016f), 0.035f, 3);
-			paint_polygon(panel, shadow, kInk);
-			glm::u8vec4 fill = on ? kCherry : kPaperShade;
-			glm::u8vec4 fill_hover = on ? kCherryLight : kCream;
-			paint_polygon(panel, body, control_hover_ == rect.id ? fill_hover : fill);
-			paint_outline(panel, body, 0.012f, kInk, true);
-		}
-		draw_color_mesh(panel, clip_from_ui);
-
-		TextRenderer text(clip_from_ui);
-		draw_bold_text(text, *ui_font, "SETTINGS", glm::vec2(0.0f, 0.60f), 0.10f, 0.003f, kInk);
-
-		constexpr float LabelH = 0.055f;
-		char const *labels[5] = {"MUSIC VOLUME", "SOUND EFFECTS", "FULLSCREEN", "FILM EFFECT", "GAME SPEED"};
-		for (int row = 0; row < 5; ++row) {
-			float center_x = kLabelLeft + 0.5f * text_width(*ui_font, labels[row]) * LabelH;
-			draw_bold_text(text, *ui_font, labels[row], glm::vec2(center_x, kRowY[row]), LabelH, 0.0015f, kInk);
-		}
-
-		draw_bold_text(text, *ui_font, percent(Settings::music_volume), glm::vec2(kValueX, kRowY[0]), LabelH, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, percent(Settings::sfx_volume), glm::vec2(kValueX, kRowY[1]), LabelH, 0.0015f, kInk);
-
-		for (ControlRect const &rect : settings_controls()) {
-			glm::vec2 at = rect.center + control_lift(rect.id);
-			glm::u8vec4 ink = control_is_on(rect.id) ? kCream : kInk;
-			switch (rect.id) {
-				case Control::MusicDown: case Control::SfxDown: draw_bold_text(text, *ui_font, "-", at, 0.07f, 0.002f, ink); break;
-				case Control::MusicUp: case Control::SfxUp: draw_bold_text(text, *ui_font, "+", at, 0.07f, 0.002f, ink); break;
-				case Control::Fullscreen: draw_bold_text(text, *ui_font, Settings::fullscreen ? "ON" : "OFF", at, LabelH, 0.0015f, ink); break;
-				case Control::Film: draw_bold_text(text, *ui_font, Settings::film_effect ? "ON" : "OFF", at, LabelH, 0.0015f, ink); break;
-				case Control::Speed: draw_bold_text(text, *ui_font, Settings::game_speed > 1.5f ? "2x" : "1x", at, LabelH, 0.0015f, ink); break;
-				case Control::Back: draw_bold_text(text, *ui_font, "BACK", at, 0.062f, 0.002f, ink); break;
-				case Control::None: break;
-			}
-		}
 	}
+
+	settings_.draw(drawable_size);
 
 	glDisable(GL_BLEND);
 	GL_ERRORS();
