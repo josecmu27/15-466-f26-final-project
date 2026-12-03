@@ -30,6 +30,9 @@ struct CharacterAnim {
 	bool art_faces_left = false;
 	bool show_in_bar = false;
 	bool fit_bar_icon = false;
+	// Horizontal distance from the walk crop's middle to where the character's weight sits, as a
+	// fraction of the crop width. Only set for center_bar_icon rows; the bar icon slides by it.
+	float bar_icon_shift = 0.0f;
 
 	bool attacking_pose(unsigned char pose) const { return pose == 2 && attack.ready(); }
 	AnimClip const &clip_for(bool attacking) const { return attacking ? attack : walk; }
@@ -52,4 +55,5 @@ struct CharacterAnimDesc {
 	bool art_faces_left;
 	bool show_in_bar;
 	bool fit_bar_icon;
+	bool center_bar_icon;
 };

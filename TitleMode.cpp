@@ -31,7 +31,11 @@ const glm::vec2 kSettingsCenter(0.0f, -0.77f);
 const glm::vec2 kQuitCenter(0.0f, -0.92f);
 const glm::vec2 kBackCenter(0.0f, -0.72f);
 const glm::vec2 kButtonHalf(0.40f, 0.062f);
-const glm::vec2 kCreditsHalf(0.17f, 0.05f);
+// Every button on this screen uses the same label size.
+constexpr float kLabelH = 0.068f;
+// CREDITS sits alone in the bottom-right corner; same height as the menu buttons so its label fits.
+const glm::vec2 kCreditsHalf(0.20f, 0.062f);
+glm::vec2 credits_center(float aspect) { return glm::vec2(aspect - 0.26f, -0.91f); }
 
 bool inside_button(glm::vec2 ui, glm::vec2 center, glm::vec2 half = kButtonHalf) {
 	glm::vec2 d = glm::abs(ui - center);
@@ -149,7 +153,7 @@ TitleMode::Button TitleMode::button_at(glm::vec2 ui) const {
 	if (inside_button(ui, kLevel2Center)) return Button::Level2;
 	if (inside_button(ui, kHowCenter)) return Button::How;
 	if (inside_button(ui, kSettingsCenter)) return Button::Settings;
-	if (inside_button(ui, glm::vec2(aspect() - 0.20f, -0.91f), kCreditsHalf)) return Button::Credits;
+	if (inside_button(ui, credits_center(aspect()), kCreditsHalf)) return Button::Credits;
 	if (inside_button(ui, kQuitCenter)) return Button::Quit;
 	return Button::None;
 }
@@ -334,20 +338,22 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 
 		TextRenderer text(clip_from_ui);
 		draw_bold_text(text, *title_font, "CREDITS & LICENSES", glm::vec2(0.0f, 0.66f), 0.095f, 0.002f, kCherry);
-		draw_bold_text(text, *ui_font, "Jose Lima  |  Max Levine  |  Shuning Liu  |  Shangming Zhang", glm::vec2(0.0f, 0.43f), 0.043f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Font: Patrick Hand by Patrick Wagesreiter - SIL OFL 1.1", glm::vec2(0.0f, 0.335f), 0.039f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Music: Zane Little Music, DST, and Spring - OpenGameArt.org, CC0", glm::vec2(0.0f, 0.24f), 0.037f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Victory/defeat jingle also includes AntumDeluge - CC0", glm::vec2(0.0f, 0.145f), 0.037f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Interface and impact sounds: Kenney - CC0", glm::vec2(0.0f, 0.05f), 0.039f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Combat sounds: qubodup and aust_paul - CC0", glm::vec2(0.0f, -0.045f), 0.039f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Healing sound: Coghezzi - Freesound.org (CC BY 4.0)", glm::vec2(0.0f, -0.14f), 0.037f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Water pickup: Drip1.wav by acclivity of Freesound.org", glm::vec2(0.0f, -0.235f), 0.037f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "CC BY-NC 4.0 - non-commercial use only", glm::vec2(0.0f, -0.33f), 0.037f, 0.0015f, kInk);
-		draw_bold_text(text, *ui_font, "Full license terms and source links are included with the game.", glm::vec2(0.0f, -0.425f), 0.036f, 0.0015f, kInk);
+		constexpr float NamesH = 0.060f;
+		constexpr float LineH = 0.054f;
+		draw_bold_text(text, *ui_font, "Jose Lima  |  Max Levine  |  Shuning Liu  |  Shangming Zhang", glm::vec2(0.0f, 0.43f), NamesH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Font: Patrick Hand by Patrick Wagesreiter - SIL OFL 1.1", glm::vec2(0.0f, 0.335f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Music: Zane Little Music, DST, and Spring - OpenGameArt.org, CC0", glm::vec2(0.0f, 0.24f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Victory/defeat jingle also includes AntumDeluge - CC0", glm::vec2(0.0f, 0.145f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Interface and impact sounds: Kenney - CC0", glm::vec2(0.0f, 0.05f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Combat sounds: qubodup and aust_paul - CC0", glm::vec2(0.0f, -0.045f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Healing sound: Coghezzi - Freesound.org (CC BY 4.0)", glm::vec2(0.0f, -0.14f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Water pickup: Drip1.wav by acclivity of Freesound.org", glm::vec2(0.0f, -0.235f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "CC BY-NC 4.0 - non-commercial use only", glm::vec2(0.0f, -0.33f), LineH, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Full license terms and source links are included with the game.", glm::vec2(0.0f, -0.425f), LineH, 0.0015f, kInk);
 		Mesh back;
 		paint_button(back, kBackCenter, kButtonHalf, button_lift(Button::Back), hover_ == Button::Back ? kPaperLight : kPaperShade);
 		draw_color_mesh(back, clip_from_ui);
-		draw_bold_text(text, *ui_font, "BACK", kBackCenter + button_lift(Button::Back), 0.065f, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "BACK", kBackCenter + button_lift(Button::Back), kLabelH, 0.002f, kInk);
 	} else if (!settings_.is_open()) {
 		Mesh controls;
 		// A dark plate so the labels stay readable over the fighters' feet.
@@ -360,17 +366,17 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		menu_button(Button::How, kHowCenter, kPaperShade, kPaperLight);
 		menu_button(Button::Settings, kSettingsCenter, kPaperShade, kPaperLight);
 		menu_button(Button::Quit, kQuitCenter, kPaperShade, kPaperLight);
-		glm::vec2 credits_center(aspect() - 0.20f, -0.91f);
-		paint_button(controls, credits_center, kCreditsHalf, button_lift(Button::Credits), hover_ == Button::Credits ? kPaperLight : kPaperShade);
+		glm::vec2 credits_at = credits_center(aspect());
+		paint_button(controls, credits_at, kCreditsHalf, button_lift(Button::Credits), hover_ == Button::Credits ? kPaperLight : kPaperShade);
 		draw_color_mesh(controls, clip_from_ui);
 
 		TextRenderer text(clip_from_ui);
-		draw_bold_text(text, *ui_font, "LEVEL 1", kLevel1Center + button_lift(Button::Level1), 0.075f, 0.002f, kCream);
-		draw_bold_text(text, *ui_font, "LEVEL 2", kLevel2Center + button_lift(Button::Level2), 0.075f, 0.002f, kCream);
-		draw_bold_text(text, *ui_font, "HOW TO PLAY", kHowCenter + button_lift(Button::How), 0.056f, 0.002f, kInk);
-		draw_bold_text(text, *ui_font, "SETTINGS", kSettingsCenter + button_lift(Button::Settings), 0.056f, 0.002f, kInk);
-		draw_bold_text(text, *ui_font, "QUIT", kQuitCenter + button_lift(Button::Quit), 0.068f, 0.002f, kInk);
-		draw_bold_text(text, *ui_font, "CREDITS", credits_center + button_lift(Button::Credits), 0.044f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "LEVEL 1", kLevel1Center + button_lift(Button::Level1), kLabelH, 0.002f, kCream);
+		draw_bold_text(text, *ui_font, "LEVEL 2", kLevel2Center + button_lift(Button::Level2), kLabelH, 0.002f, kCream);
+		draw_bold_text(text, *ui_font, "HOW TO PLAY", kHowCenter + button_lift(Button::How), kLabelH, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "SETTINGS", kSettingsCenter + button_lift(Button::Settings), kLabelH, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "QUIT", kQuitCenter + button_lift(Button::Quit), kLabelH, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "CREDITS", credits_at + button_lift(Button::Credits), kLabelH, 0.002f, kInk);
 	}
 
 	settings_.draw(drawable_size);

@@ -1316,6 +1316,28 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 		anim.attack.frames.assign((size_t)desc.attack_frames, 0);
 		load_frames(desc.attack_prefix, desc.attack_frames, anim.attack.frames.data(), anim.attack.uv_min, anim.attack.uv_max, anim.attack.half, anim.attack.offset, scale);
 	}
+	if (desc.center_bar_icon && desc.walk_frames > 0) {
+		// Alpha-weighted middle of the first walk frame, measured across the walk crop.
+		glm::uvec2 size(0);
+		std::vector< glm::u8vec4 > pixels;
+		load_png(data_path(std::string(desc.walk_prefix) + "1.png"), &size, &pixels, LowerLeftOrigin);
+		double weighted_x = 0.0;
+		double weight = 0.0;
+		for (uint32_t y = 0; y < size.y; ++y) {
+			for (uint32_t x = 0; x < size.x; ++x) {
+				uint8_t a = pixels[(size_t)y * size.x + x].a;
+				if (a <= 20) continue;
+				weighted_x += (double(x) + 0.5) * double(a);
+				weight += double(a);
+			}
+		}
+		float crop_w = anim.walk.uv_max.x - anim.walk.uv_min.x;
+		if (weight > 0.0 && size.x > 0 && crop_w > 0.0f) {
+			float mass_u = float(weighted_x / weight) / float(size.x);
+			float crop_mid = 0.5f * (anim.walk.uv_min.x + anim.walk.uv_max.x);
+			anim.bar_icon_shift = (mass_u - crop_mid) / crop_w;
+		}
+	}
 	// The crop sits on the cell center, so the feet land on the bottom edge. Lift the body into the cell.
 	constexpr float place_lift = 0.45f;
 	anim.walk.offset.y += place_lift;
@@ -1328,14 +1350,16 @@ void PlayMode::load_troop_sprite() {
 	// troop_name must match the name passed when the unit is spawned.
 	// art_faces_left: unflipped frames look toward -x. These strips look toward +x.
 	// show_in_bar puts it in the bottom bar; fit_bar_icon keeps a non-square crop from stretching.
+	// center_bar_icon centers the bar icon on the character's weight instead of its crop, for art with
+	// a thin piece sticking far out to one side (the orange).
 	static CharacterAnimDesc const roster[] = {
-		{"CherryBrawler", Team::BLUE, "BlueTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "BlueTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, true, false},
-		{"CherryBrawler", Team::RED, "RedTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "RedTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, false, false},
-		{"BananaRanged", Team::BLUE, "BlueTeam/Banana/Walk/BananaRanged_Walk-", 11, "BlueTeam/Banana/Attack/BananaRanged_Attack-", 16, false, true, true},
-		{"BananaRanged", Team::RED, "RedTeam/Banana/Walk/BananaRanged_Walk-", 11, nullptr, 0, false, false, true},
-		{"PineappleHealer", Team::BLUE, "BlueTeam/Pineapple/Walk/PineappleHealer_Walk-", 1, "BlueTeam/Pineapple/Attack/PineappleHealer_Attack-", 1, false, true, true},
-		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlyer_Walk-", 1, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 1, false, true, true},
-		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 1, "BlueTeam/Blueberry/Attack/BlueberryCollector_Attack-", 1, false, true, true},
+		{"CherryBrawler", Team::BLUE, "BlueTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "BlueTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, true, false, false},
+		{"CherryBrawler", Team::RED, "RedTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "RedTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, false, false, false},
+		{"BananaRanged", Team::BLUE, "BlueTeam/Banana/Walk/BananaRanged_Walk-", 11, "BlueTeam/Banana/Attack/BananaRanged_Attack-", 16, false, true, true, false},
+		{"BananaRanged", Team::RED, "RedTeam/Banana/Walk/BananaRanged_Walk-", 11, nullptr, 0, false, false, true, false},
+		{"PineappleHealer", Team::BLUE, "BlueTeam/Pineapple/Walk/PineappleHealer_Walk-", 1, "BlueTeam/Pineapple/Attack/PineappleHealer_Attack-", 1, false, true, true, false},
+		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlyer_Walk-", 1, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 1, false, true, true, true},
+		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 1, "BlueTeam/Blueberry/Attack/BlueberryCollector_Attack-", 1, false, true, true, false},
 	};
 	for (auto const &desc : roster) load_character(desc);
 	load_sprite_png("Projectiles/banana_projectile.png", projectile_tex_, projectile_uv_min_, projectile_uv_max_, projectile_half_, 0.2f);
@@ -2233,6 +2257,8 @@ void PlayMode::draw_bar() {
 		bool affordable = asset == nullptr || resources >= asset->resource_cost;
 		glm::vec2 icon_center(ndc_x(x + side * 0.5f), ndc_y(place.slot_y + side * 0.5f));
 		glm::vec2 icon_half = cover_slot(anim.walk.half);
+		// The drawn crop spans 2 * icon_half.x, so this puts the character's weight on the slot's middle.
+		icon_center.x -= anim.bar_icon_shift * 2.0f * icon_half.x;
 		glm::u8vec4 tint = affordable ? glm::u8vec4(255, 255, 255, 255) : glm::u8vec4(110, 100, 96, 255);
 		clip_slot(x);
 		draw_sprite(glm::mat4(1.0f), icon_center, icon_half, tint, anim.walk.frames[0], anim.walk.uv_min, anim.walk.uv_max);

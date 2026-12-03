@@ -50,7 +50,9 @@ int main(int argc, char **argv) {
 
 	//------------  initialization ------------
 
-	bool do_skip_intro = true;
+	//The GP26 splash plays on every launch; any key or click skips it.
+	//Run with --skip-intro to go straight to the title screen while testing.
+	bool do_skip_intro = false;
 
 	for (int argi = 1; argi < argc; ++argi) {
 		std::string arg = argv[argi];
