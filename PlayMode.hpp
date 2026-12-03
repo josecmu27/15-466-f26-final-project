@@ -80,6 +80,9 @@ struct PlayMode : Mode {
 	float played_seconds_ = 0.0f;
 	bool restart_ = false;
 	bool to_title_ = false;
+	// RESTART / TITLE under VICTORY!/DEFEAT! (0 = RESTART, 1 = TITLE, -1 = none).
+	int end_hover_ = -1;
+	int end_pressed_ = -1;
 
 	// The gear in the top-right corner opens the settings card, which also holds TITLE
 	// and RESTART. The battle is frozen while the card is open.

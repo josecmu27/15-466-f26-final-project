@@ -175,8 +175,26 @@ PlayMode::~PlayMode() {
 
 static const float troop_size = 0.7f;
 
-static glm::vec2 restart_center() { return glm::vec2(0.0f, -0.42f); }
-static glm::vec2 restart_half() { return glm::vec2(0.26f, 0.065f); }
+// VICTORY!/DEFEAT!, its detail line and the two buttons under it all sit kEndRaise above where they
+// would be centered on the whole window, so the group is centered on the map instead of dipping
+// toward the bottom bar. x stays centered. Buttons are in ui space (x scaled by the window's aspect).
+static constexpr float kEndRaise = 0.28f;
+static const glm::vec2 kEndRestartCenter(-0.36f, -0.42f + kEndRaise);
+static const glm::vec2 kEndTitleCenter(0.36f, -0.42f + kEndRaise);
+static const glm::vec2 kEndButtonHalf(0.30f, 0.065f);
+
+// 0 = RESTART, 1 = TITLE, -1 = neither.
+static int end_button_at(glm::vec2 mouse, glm::uvec2 window) {
+	if (window.x == 0 || window.y == 0) return -1;
+	float aspect = float(window.x) / float(window.y);
+	glm::vec2 ui((mouse.x / float(window.x) * 2.0f - 1.0f) * aspect, 1.0f - mouse.y / float(window.y) * 2.0f);
+	glm::vec2 const centers[2] = {kEndRestartCenter, kEndTitleCenter};
+	for (int i = 0; i < 2; ++i) {
+		glm::vec2 d = glm::abs(ui - centers[i]);
+		if (d.x <= kEndButtonHalf.x && d.y <= kEndButtonHalf.y) return i;
+	}
+	return -1;
+}
 
 // The settings gear in the top-right corner of the map, in window pixels (y grows down).
 struct GearPlace {
@@ -196,17 +214,6 @@ bool PlayMode::pointer_on_gear(glm::vec2 at) const {
 	if (window_size.x == 0 || window_size.y == 0) return false;
 	GearPlace g = gear_place(window_size);
 	return glm::distance(at, g.center) <= g.radius * 1.1f;
-}
-
-static bool pointer_on_restart(glm::vec2 mouse, glm::uvec2 window) {
-	if (window.x == 0 || window.y == 0) return false;
-	glm::vec2 at(
-		(restart_center().x * 0.5f + 0.5f) * float(window.x),
-		(0.5f - restart_center().y * 0.5f) * float(window.y)
-	);
-	glm::vec2 half = restart_half();
-	glm::vec2 span(half.x * 0.5f * float(window.x), half.y * 0.5f * float(window.y));
-	return std::abs(mouse.x - at.x) <= span.x && std::abs(mouse.y - at.y) <= span.y;
 }
 
 static int anim_frame(float time, int frames) {
@@ -322,7 +329,18 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 		if ((evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN || evt.type == SDL_EVENT_MOUSE_BUTTON_UP)
 			&& evt.button.button == SDL_BUTTON_LEFT) {
 			mouse = glm::vec2(evt.button.x, evt.button.y);
-			if (evt.type == SDL_EVENT_MOUSE_BUTTON_UP && pointer_on_restart(mouse, window_size)) restart_ = true;
+			int button = end_button_at(mouse, window_size);
+			if (evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+				end_pressed_ = button;
+			} else {
+				// Only a release on the same button the press started on counts.
+				if (button >= 0 && button == end_pressed_) {
+					GameAudio::play(GameAudio::Sfx::UiConfirm);
+					if (button == 0) restart_ = true;
+					else to_title_ = true;
+				}
+				end_pressed_ = -1;
+			}
 			return true;
 		}
 		return false;
@@ -438,6 +456,9 @@ void PlayMode::update(float elapsed) {
 	bool gear_hover = !settings_.is_open() && pointer_on_gear(mouse);
 	if (gear_hover && !gear_hover_) GameAudio::play(GameAudio::Sfx::UiHover);
 	gear_hover_ = gear_hover;
+	int end_hover = ((won_ || lost_) && !settings_.is_open()) ? end_button_at(mouse, window_size) : -1;
+	if (end_hover != end_hover_ && end_hover >= 0) GameAudio::play(GameAudio::Sfx::UiHover);
+	end_hover_ = end_hover;
 	settings_.update();
 	switch (settings_.take_request()) {
 		case SettingsPanel::Request::Title: to_title_ = true; break;
@@ -1957,19 +1978,20 @@ void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color, std
 	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
 	glDrawArrays(GL_TRIANGLES, 0, 6);
 
-	glm::vec2 restart_min = restart_center() - restart_half();
-	glm::vec2 restart_max = restart_center() + restart_half();
-	glm::u8vec4 restart_fill(196, 58, 52, 255);
-	ColorVertex restart_rect[6] = {
-		{glm::vec3(restart_min, 0.0f), restart_fill},
-		{glm::vec3(restart_max.x, restart_min.y, 0.0f), restart_fill},
-		{glm::vec3(restart_max, 0.0f), restart_fill},
-		{glm::vec3(restart_min, 0.0f), restart_fill},
-		{glm::vec3(restart_max, 0.0f), restart_fill},
-		{glm::vec3(restart_min.x, restart_max.y, 0.0f), restart_fill},
+	// Same buttons as the title screen: lift on hover, press down while held.
+	auto lift = [&](int which) {
+		if (end_hover_ != which) return glm::vec2(0.0f);
+		return end_pressed_ == which ? glm::vec2(0.0f, -0.012f) : glm::vec2(0.0f, 0.012f);
 	};
-	glBufferData(GL_ARRAY_BUFFER, sizeof(restart_rect), restart_rect, GL_DYNAMIC_DRAW);
-	glDrawArrays(GL_TRIANGLES, 0, 6);
+	UiDraw::Mesh buttons;
+	UiDraw::paint_button(buttons, kEndRestartCenter, kEndButtonHalf, lift(0),
+		end_hover_ == 0 ? UiDraw::kCherryLight : UiDraw::kCherry);
+	UiDraw::paint_button(buttons, kEndTitleCenter, kEndButtonHalf, lift(1),
+		end_hover_ == 1 ? UiDraw::kPaperLight : UiDraw::kPaperShade);
+	glm::mat4 ui_to_clip = clip_from_ui(window_size);
+	glBufferData(GL_ARRAY_BUFFER, buttons.size() * sizeof(UiDraw::Vertex), buttons.data(), GL_DYNAMIC_DRAW);
+	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(ui_to_clip));
+	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)buttons.size());
 	glBindVertexArray(0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glUseProgram(0);
@@ -1982,7 +2004,7 @@ void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color, std
 	glm::vec3 y_axis(0.0f, scale * px_h, 0.0f);
 	float advance = 0.0f;
 	title_font->layout(label, &advance);
-	glm::vec3 anchor(-0.5f * advance * scale * px_w, -kFontCapCenter * line_px * px_h, 0.0f);
+	glm::vec3 anchor(-0.5f * advance * scale * px_w, kEndRaise - kFontCapCenter * line_px * px_h, 0.0f);
 
 	{
 		TextRenderer renderer(glm::mat4(1.0f));
@@ -1994,20 +2016,6 @@ void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color, std
 			}
 		}
 
-		std::string restart_label = "RESTART";
-		float restart_advance = 0.0f;
-		ui_font->layout(restart_label, &restart_advance);
-		float restart_h = restart_half().y * 1.15f;
-		float glyph_px = (restart_h * 0.5f * float(window_size.y)) / float(ui_font->pixel_height);
-		float restart_sx = glyph_px * px_w;
-		float restart_sy = glyph_px * px_h;
-		glm::vec3 restart_at(
-			restart_center().x - 0.5f * restart_advance * restart_sx,
-			restart_center().y - kFontCapCenter * restart_h,
-			0.0f
-		);
-		renderer.draw_text(*ui_font, restart_label, restart_at, glm::vec3(restart_sx, 0.0f, 0.0f), glm::vec3(0.0f, restart_sy, 0.0f), glm::u8vec4(255, 236, 196, 255));
-
 		if (!detail.empty()) {
 			float detail_h = 0.055f;
 			float detail_advance = 0.0f;
@@ -2017,11 +2025,16 @@ void PlayMode::draw_end_overlay(std::string const &label, glm::u8vec4 color, std
 			float detail_sy = detail_px * px_h;
 			glm::vec3 detail_at(
 				-0.5f * detail_advance * detail_sx,
-				-0.28f - kFontCapCenter * detail_h,
+				-0.28f + kEndRaise - kFontCapCenter * detail_h,
 				0.0f
 			);
 			renderer.draw_text(*ui_font, detail, detail_at, glm::vec3(detail_sx, 0.0f, 0.0f), glm::vec3(0.0f, detail_sy, 0.0f), glm::u8vec4(255, 236, 196, 255));
 		}
+	}
+	{
+		TextRenderer renderer(ui_to_clip);
+		UiDraw::draw_bold_text(renderer, *ui_font, "RESTART", kEndRestartCenter + lift(0), 0.07f, 0.002f, UiDraw::kCream);
+		UiDraw::draw_bold_text(renderer, *ui_font, "TITLE", kEndTitleCenter + lift(1), 0.07f, 0.002f, UiDraw::kInk);
 	}
 	glDisable(GL_BLEND);
 }
