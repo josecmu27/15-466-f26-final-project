@@ -60,6 +60,8 @@ struct Map {
 
 	float place_range = 6.0f;
 
+	void draw_bases(glm::mat4 const &clip) const;
+
 	// `hover` outside the grid hides the cursor mark.
 	void draw(glm::mat4 const &clip_from_world, float time, int hover_col, int hover_row, std::vector<glm::vec2> const &troop_positions) const;
 

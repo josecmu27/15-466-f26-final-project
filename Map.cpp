@@ -268,6 +268,22 @@ glm::vec3 Map::bounds_max() const {
 	return glm::vec3(0.5f * float(cols_) * tile_size_, 0.5f * float(rows_) * tile_size_, 0.0f);
 }
 
+void Map::draw_bases(glm::mat4 const &clip_from_world) const {
+	if (base_tex_ != 0 && base_vao_ != 0) {
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glUseProgram(color_texture_program->program);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, base_tex_);
+		glBindVertexArray(base_vao_);
+		glUniformMatrix4fv(color_texture_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(clip_from_world));
+		glDrawArrays(GL_TRIANGLES, 0, 12);
+		glBindVertexArray(0);
+		glBindTexture(GL_TEXTURE_2D, 0);
+		glUseProgram(0);
+	}
+}
+
 void Map::draw(glm::mat4 const &clip_from_world, float time, int hover_col, int hover_row, std::vector<glm::vec2> const &troop_positions) const {
 	int frame = (int)std::floor(time * 12.0f);
 	frame_.clear();
@@ -286,17 +302,7 @@ void Map::draw(glm::mat4 const &clip_from_world, float time, int hover_col, int 
 	upload(frame_vbo_, frame_vao_, frame_);
 	draw_uploaded(frame_vao_, (GLuint)frame_.size(), clip_from_world);
 
-	if (base_tex_ != 0 && base_vao_ != 0) {
-		glUseProgram(color_texture_program->program);
-		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, base_tex_);
-		glBindVertexArray(base_vao_);
-		glUniformMatrix4fv(color_texture_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(clip_from_world));
-		glDrawArrays(GL_TRIANGLES, 0, 12);
-		glBindVertexArray(0);
-		glBindTexture(GL_TEXTURE_2D, 0);
-		glUseProgram(0);
-	}
+	draw_bases(clip_from_world);
 
 	PlayMode *play_mode = World::get_world()->play_mode;
 

@@ -43,6 +43,19 @@ struct PlayMode : Mode {
 	static constexpr float camera_speed = 16.0f;
 	void clamp_camera();
 
+	struct RootPiece {
+		std::string name;
+		GLuint tex = 0;
+		glm::vec2 mn = glm::vec2(0.0f);
+		glm::vec2 mx = glm::vec2(0.0f);
+		bool unlocked = true;
+	};
+	std::vector<RootPiece> roots;
+	static constexpr float roots_px_per_unit = 81.0f;
+	float upgrade_t = 0.0f;
+	void load_roots();
+	RootPiece *find_root(std::string const &name);
+
 	glm::mat4 clip_from_world(float aspect) const;
 	bool mouse_to_world(glm::vec3 &hit) const;
 	void refresh_hover();
@@ -62,6 +75,7 @@ struct PlayMode : Mode {
 	void draw_bar();
 	float drop_icon_aspect() const;
 	void draw_pause_overlay();
+	void draw_upgrade_view(glm::mat4 const &clip);
 	void draw_unit_stats();
 	void draw_match_clock();
 	void draw_victory_overlay();

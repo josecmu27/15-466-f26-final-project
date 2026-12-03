@@ -138,6 +138,8 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	camera = tree_at;
 	clamp_camera();
 
+	load_roots();
+
 	player_data = base_data;
 	director_data = base_data;
 
@@ -158,6 +160,10 @@ PlayMode::~PlayMode() {
 	for (auto &anim : characters_) {
 		release(anim.walk);
 		release(anim.attack);
+	}
+	for (auto &root : roots) {
+		if (root.tex != 0) glDeleteTextures(1, &root.tex);
+		root.tex = 0;
 	}
 	if (projectile_tex_ != 0) glDeleteTextures(1, &projectile_tex_);
 	projectile_tex_ = 0;
@@ -476,6 +482,10 @@ void PlayMode::update(float elapsed) {
 		Mode::set_current(std::make_shared< PlayMode >(level_ascii, practice_));
 		return;
 	}
+
+	float upgrade_d = paused_ ? 1.0f : -1.0f;
+	upgrade_t = std::clamp(upgrade_t + elapsed * 3.0f * upgrade_d, 0.0f, 1.0f);
+
 	if (settings_.is_open()) return;
 
 	if (pan_left) camera.x -= elapsed * camera_speed;
@@ -547,6 +557,7 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 	draw_troops(clip);
 	if (practice_) draw_practice_hints(clip);
 	if (Settings::film_effect) World::get_world()->map.draw_film(glm::mat4(1.0f), time_);
+	if (upgrade_t > 0.0f) draw_upgrade_view(clip);
 	if (paused_) draw_pause_overlay();
 	if (dragging_ && World::get_world()->map.can_place(hover_col, hover_row)) {
 		glm::u8vec4 ghost(255, 255, 255, 170);
@@ -600,15 +611,28 @@ glm::mat4 PlayMode::clip_from_world(float aspect) const {
 	if (half_w < half_h * aspect) half_w = half_h * aspect;
 	else half_h = half_w / aspect;
 
+	glm::vec2 normal_center;
+	float normal_half_h;
 	if (half_h <= max_view_half_h) {
 		float cx = 0.5f * (mn.x + mx.x);
 		float cy = 0.5f * (mn.y + mx.y);
-		return glm::ortho(cx - half_w, cx + half_w, cy - half_h, cy + half_h, -5.0f, 5.0f);
+		normal_center = glm::vec2(cx, cy);
+		normal_half_h = half_h;
+	} else {
+		normal_center = camera;
+		normal_half_h = max_view_half_h;
 	}
 
-	half_h = max_view_half_h;
-	half_w = half_h * aspect;
-	return glm::ortho(camera.x - half_w, camera.x + half_w, camera.y - half_h, camera.y + half_h, -5.0f, 5.0f);
+	glm::vec2 tree = World::get_world()->map.base_center(false);
+	float tree_top = tree.y + World::get_world()->map.base_half().y;
+	float pause_half_h = max_view_half_h;
+	glm::vec2 pause_center(tree.x, tree_top + margin - pause_half_h);
+
+	glm::vec2 blend_camera = glm::mix(normal_center, pause_center, upgrade_t);
+	float blend_h = glm::mix(normal_half_h, pause_half_h, upgrade_t);
+	float blend_w = blend_h * aspect;
+
+	return glm::ortho(blend_camera.x - blend_w, blend_camera.x + blend_w, blend_camera.y - blend_h, blend_camera.y + blend_h, -5.0f, 5.0f);
 }
 
 void PlayMode::clamp_camera() {
@@ -1227,6 +1251,49 @@ void PlayMode::load_sprite_png(std::string const &file, GLuint &tex, glm::vec2 &
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glGenerateMipmap(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void PlayMode::load_roots() {
+	static char const *names[] = {
+		"a",
+		"b1","b2","b3",
+		"c1","c2","c3",
+		"d1","d2","d3",
+		"e1","e2","e3",
+		"f1","f2","f3",
+		"g1","g2","g3",
+		"h1","h2","h3",
+	};
+	for (char const *name : names) {
+		glm::uvec2 size(0);
+		std::vector<glm::u8vec4> pixels;
+		load_png(data_path(std::string("roots/") + name + ".png"), &size, &pixels, LowerLeftOrigin);
+
+		RootPiece piece;
+		piece.name = name;
+		piece.mn = glm::vec2(0.0f);
+		piece.mx = glm::vec2(size) / roots_px_per_unit;
+
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		glGenTextures(1, &piece.tex);
+		glBindTexture(GL_TEXTURE_2D, piece.tex);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, (GLsizei)size.x, (GLsizei)size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, 0);
+
+		roots.push_back(piece);
+	}
+}
+
+PlayMode::RootPiece *PlayMode::find_root(std::string const &name) {
+	for (auto &root : roots) {
+		if (root.name == name) return &root;
+	}
+	return nullptr;
 }
 
 float PlayMode::load_frames(std::string const &prefix, int count, GLuint *tex, glm::vec2 &uv_min, glm::vec2 &uv_max, glm::vec2 &half, glm::vec2 &offset, float px_scale) {
@@ -2103,6 +2170,55 @@ void PlayMode::draw_gear_button() {
 	glDisable(GL_BLEND);
 }
 
+void PlayMode::draw_upgrade_view(glm::mat4 const &clip) {
+	if (bar_vao_ == 0) return;
+	float alpha = 255.0f * upgrade_t;
+
+	struct ColorVertex {
+		glm::vec3 Position;
+		glm::u8vec4 Color;
+	};
+	glm::u8vec4 black(0, 0, 0, alpha);
+	std::vector< ColorVertex > verts;
+	auto rect = [&](glm::vec2 mn, glm::vec2 mx, glm::u8vec4 color) {
+		verts.push_back({glm::vec3(mn.x, mn.y, 0.0f), color});
+		verts.push_back({glm::vec3(mx.x, mn.y, 0.0f), color});
+		verts.push_back({glm::vec3(mx.x, mx.y, 0.0f), color});
+		verts.push_back({glm::vec3(mn.x, mn.y, 0.0f), color});
+		verts.push_back({glm::vec3(mx.x, mx.y, 0.0f), color});
+		verts.push_back({glm::vec3(mn.x, mx.y, 0.0f), color});
+	};
+
+	rect(glm::vec2(-1.0f), glm::vec2(1.0f), black);
+
+	glDisable(GL_DEPTH_TEST);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glBindBuffer(GL_ARRAY_BUFFER, bar_vbo_);
+	glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(ColorVertex), verts.data(), GL_DYNAMIC_DRAW);
+	glUseProgram(color_program->program);
+	glBindVertexArray(bar_vao_);
+	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
+	glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts.size()));
+	glBindVertexArray(0);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glUseProgram(0);
+	glDisable(GL_BLEND);
+
+	glm::vec2 tree = World::get_world()->map.base_center(false);
+	float tree_top = tree.y + World::get_world()->map.base_half().y;
+	glm::vec2 img_bl(tree.x - 1920.0f / roots_px_per_unit, tree_top - 1620.0f / roots_px_per_unit);
+	glm::u8vec4 tint(255, 255, 255, alpha);
+	for (auto const &root : roots) {
+		if (! root.unlocked) continue;
+		glm::vec2 mn = img_bl + root.mn;
+		glm::vec2 mx = img_bl + root.mx;
+		draw_sprite(clip, 0.5f * (mn + mx), 0.5f * (mx - mn), tint, root.tex, glm::vec2(0.0f), glm::vec2(1.0f));
+	}
+
+	World::get_world()->map.draw_bases(clip);
+}
+
 // Drawn in the map viewport's clip space, so the bottom bar stays undimmed.
 void PlayMode::draw_pause_overlay() {
 	if (bar_vao_ == 0) return;
@@ -2120,8 +2236,6 @@ void PlayMode::draw_pause_overlay() {
 		verts.push_back({glm::vec3(mx.x, mx.y, 0.0f), color});
 		verts.push_back({glm::vec3(mn.x, mx.y, 0.0f), color});
 	};
-
-	rect(glm::vec2(-1.0f), glm::vec2(1.0f), glm::u8vec4(12, 6, 4, 90));
 
 	// Two-bar pause icon, top center. Widths are divided by aspect so it isn't stretched.
 	float aspect = map_aspect();
