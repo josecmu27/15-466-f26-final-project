@@ -29,7 +29,9 @@ const glm::vec2 kLevel2Center(0.0f, -0.47f);
 const glm::vec2 kHowCenter(0.0f, -0.62f);
 const glm::vec2 kSettingsCenter(0.0f, -0.77f);
 const glm::vec2 kQuitCenter(0.0f, -0.92f);
+const glm::vec2 kBackCenter(0.0f, -0.72f);
 const glm::vec2 kButtonHalf(0.40f, 0.062f);
+const glm::vec2 kCreditsHalf(0.17f, 0.05f);
 
 bool inside_button(glm::vec2 ui, glm::vec2 center, glm::vec2 half = kButtonHalf) {
 	glm::vec2 d = glm::abs(ui - center);
@@ -142,10 +144,12 @@ glm::vec2 TitleMode::mouse_ui() const {
 
 TitleMode::Button TitleMode::button_at(glm::vec2 ui) const {
 	if (settings_.is_open()) return Button::None;
+	if (credits_open_) return inside_button(ui, kBackCenter) ? Button::Back : Button::None;
 	if (inside_button(ui, kLevel1Center)) return Button::Level1;
 	if (inside_button(ui, kLevel2Center)) return Button::Level2;
 	if (inside_button(ui, kHowCenter)) return Button::How;
 	if (inside_button(ui, kSettingsCenter)) return Button::Settings;
+	if (inside_button(ui, glm::vec2(aspect() - 0.20f, -0.91f), kCreditsHalf)) return Button::Credits;
 	if (inside_button(ui, kQuitCenter)) return Button::Quit;
 	return Button::None;
 }
@@ -162,6 +166,14 @@ bool TitleMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size
 	if (evt.type == SDL_EVENT_MOUSE_MOTION) mouse_ = glm::vec2(evt.motion.x, evt.motion.y);
 	// The panel gets first look; while open it keeps clicks and keys (Escape closes it, not the game).
 	if (settings_.handle_event(evt, window_size)) {
+		pressing_ = Button::None;
+		return true;
+	}
+	if (credits_open_ && evt.type == SDL_EVENT_KEY_DOWN) {
+		if (evt.key.key == SDLK_ESCAPE) {
+			credits_open_ = false;
+			hover_ = Button::None;
+		}
 		pressing_ = Button::None;
 		return true;
 	}
@@ -190,6 +202,14 @@ bool TitleMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size
 			} else if (released == Button::Settings) {
 				GameAudio::play(GameAudio::Sfx::UiConfirm);
 				settings_.open();
+				hover_ = Button::None;
+			} else if (released == Button::Credits) {
+				GameAudio::play(GameAudio::Sfx::UiConfirm);
+				credits_open_ = true;
+				hover_ = Button::None;
+			} else if (released == Button::Back) {
+				GameAudio::play(GameAudio::Sfx::UiClick);
+				credits_open_ = false;
 				hover_ = Button::None;
 			} else {
 				GameAudio::play(GameAudio::Sfx::UiClick);
@@ -306,7 +326,29 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		if (hover_ != button) return glm::vec2(0.0f);
 		return pressing_ == button ? glm::vec2(0.0f, -0.012f) : glm::vec2(0.0f, 0.012f);
 	};
-	if (!settings_.is_open()) {
+	if (credits_open_) {
+		Mesh credits;
+		glm::u8vec4 paper(255, 242, 210, 245);
+		paint_polygon(credits, round_rect(glm::vec2(-0.94f, -0.84f), glm::vec2(0.94f, 0.84f), 0.06f, 6), paper);
+		draw_color_mesh(credits, clip_from_ui);
+
+		TextRenderer text(clip_from_ui);
+		draw_bold_text(text, *title_font, "CREDITS & LICENSES", glm::vec2(0.0f, 0.66f), 0.095f, 0.002f, kCherry);
+		draw_bold_text(text, *ui_font, "Jose Lima  |  Max Levine  |  Shuning Liu  |  Shangming Zhang", glm::vec2(0.0f, 0.43f), 0.043f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Font: Patrick Hand by Patrick Wagesreiter - SIL OFL 1.1", glm::vec2(0.0f, 0.335f), 0.039f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Music: Zane Little Music, DST, and Spring - OpenGameArt.org, CC0", glm::vec2(0.0f, 0.24f), 0.037f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Victory/defeat jingle also includes AntumDeluge - CC0", glm::vec2(0.0f, 0.145f), 0.037f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Interface and impact sounds: Kenney - CC0", glm::vec2(0.0f, 0.05f), 0.039f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Combat sounds: qubodup and aust_paul - CC0", glm::vec2(0.0f, -0.045f), 0.039f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Healing sound: Coghezzi - Freesound.org (CC BY 4.0)", glm::vec2(0.0f, -0.14f), 0.037f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Water pickup: Drip1.wav by acclivity of Freesound.org", glm::vec2(0.0f, -0.235f), 0.037f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "CC BY-NC 4.0 - non-commercial use only", glm::vec2(0.0f, -0.33f), 0.037f, 0.0015f, kInk);
+		draw_bold_text(text, *ui_font, "Full license terms and source links are included with the game.", glm::vec2(0.0f, -0.425f), 0.036f, 0.0015f, kInk);
+		Mesh back;
+		paint_button(back, kBackCenter, kButtonHalf, button_lift(Button::Back), hover_ == Button::Back ? kPaperLight : kPaperShade);
+		draw_color_mesh(back, clip_from_ui);
+		draw_bold_text(text, *ui_font, "BACK", kBackCenter + button_lift(Button::Back), 0.065f, 0.002f, kInk);
+	} else if (!settings_.is_open()) {
 		Mesh controls;
 		// A dark plate so the labels stay readable over the fighters' feet.
 		paint_polygon(controls, round_rect(glm::vec2(-0.52f, -1.04f), glm::vec2(0.52f, -0.23f), 0.08f, 4), glm::u8vec4(16, 10, 12, 215));
@@ -318,6 +360,8 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		menu_button(Button::How, kHowCenter, kPaperShade, kPaperLight);
 		menu_button(Button::Settings, kSettingsCenter, kPaperShade, kPaperLight);
 		menu_button(Button::Quit, kQuitCenter, kPaperShade, kPaperLight);
+		glm::vec2 credits_center(aspect() - 0.20f, -0.91f);
+		paint_button(controls, credits_center, kCreditsHalf, button_lift(Button::Credits), hover_ == Button::Credits ? kPaperLight : kPaperShade);
 		draw_color_mesh(controls, clip_from_ui);
 
 		TextRenderer text(clip_from_ui);
@@ -326,6 +370,7 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		draw_bold_text(text, *ui_font, "HOW TO PLAY", kHowCenter + button_lift(Button::How), 0.056f, 0.002f, kInk);
 		draw_bold_text(text, *ui_font, "SETTINGS", kSettingsCenter + button_lift(Button::Settings), 0.056f, 0.002f, kInk);
 		draw_bold_text(text, *ui_font, "QUIT", kQuitCenter + button_lift(Button::Quit), 0.068f, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "CREDITS", credits_center + button_lift(Button::Credits), 0.044f, 0.0015f, kInk);
 	}
 
 	settings_.draw(drawable_size);

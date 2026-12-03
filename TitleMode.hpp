@@ -6,9 +6,9 @@
  * Draws in "ui space": y runs from -1 (bottom) to 1 (top), x from -aspect to
  * aspect, so layout does not stretch when the window is resized.
  * The backdrop is the title poster. Clicking START or pressing Enter/Space switches to
- * PlayMode. Clicking HOW TO PLAY opens the tutorial. Clicking SETTINGS opens a
- * panel over the poster (Escape closes it). Clicking QUIT or pressing Escape
- * closes the game.
+ * PlayMode. HOW TO PLAY opens the tutorial, and CREDITS opens the attribution
+ * panel. SETTINGS opens a panel over the poster (Escape closes it). Clicking
+ * QUIT or pressing Escape closes the game.
  */
 
 #include "Mode.hpp"
@@ -36,12 +36,13 @@ private:
 	bool start_requested_ = false;
 	char const *start_level_ = nullptr;
 	bool how_requested_ = false;
+	bool credits_open_ = false;
 
 	glm::uvec2 window_size_ = glm::uvec2(1280, 720);
 	glm::uvec2 drawable_size_ = glm::uvec2(1280, 720);
 	glm::vec2 mouse_ = glm::vec2(0.0f);
 
-	enum class Button { None, Level1, Level2, How, Settings, Quit };
+	enum class Button { None, Level1, Level2, How, Settings, Credits, Quit, Back };
 	Button hover_ = Button::None;
 	Button pressing_ = Button::None; // button the left mouse went down on
 
