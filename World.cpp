@@ -46,7 +46,7 @@ void World::update(float elapsed)
             troop->set_pose(2);
             troop->add_attack_time(elapsed);
         } else {
-            troop->set_pose(1);
+            troop->set_pose(troop->is_carrying() ? 3 : 1);
             if (glm::distance(before, p) > 0.002f) troop->add_walk_time(elapsed);
         }
 

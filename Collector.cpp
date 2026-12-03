@@ -32,7 +32,14 @@ void Collector::update(float elapsed)
     if (order.type == OrderType::Attack) cancel_order();
     if (order.type == OrderType::Move && glm::distance(position, order.move_target) < order.arrive_radius) cancel_order();
     if (order.type == OrderType::Move) {
+        collect_timer = 0.0f;
         walk_toward(elapsed, order.move_target);
+        return;
+    }
+
+    // Stand still while the collect animation plays, then pick the drop up.
+    if (collect_timer > 0.0f) {
+        collect_timer -= elapsed;
         return;
     }
 	
@@ -80,6 +87,7 @@ void Collector::update(float elapsed)
 		if (best_distance <= collector_data->pickup_radius) {
 			closest_drop->being_carried = true;
 			carried_water_drop = closest_drop;
+			collect_timer = collect_duration;
 			GameAudio::play_at(GameAudio::Sfx::Pickup, position);
             closest_drop.reset();
 		} else {
@@ -97,9 +105,10 @@ void Collector::update(float elapsed)
 
 }
 
+// The collect clip lives in the attack slot, so "attacking" here means "playing the collect animation".
 bool Collector::is_attacking() const
 {
-    return false;
+    return collect_timer > 0.0f;
 }
 
 void Collector::attack()

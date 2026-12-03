@@ -48,7 +48,7 @@ protected:
     // Animation
     float walk_time = 0.0f;
     float attack_time = 0.0f;
-    unsigned char pose = 1; // 1 = walk, 2 = attack
+    unsigned char pose = 1; // 1 = walk, 2 = attack (collector: collect), 3 = walk while carrying
     bool face_left = false;
 
     // Manual Movement
@@ -69,6 +69,7 @@ public:
     virtual void move_to_target(float elapsed) = 0;
     virtual void determine_target() = 0;
     virtual bool is_attacking() const { return false; }
+    virtual bool is_carrying() const { return false; }
     virtual TroopDataAsset* get_data_asset() const { return data; }
 
 

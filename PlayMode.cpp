@@ -178,6 +178,7 @@ PlayMode::~PlayMode() {
 	for (auto &anim : characters_) {
 		release(anim.walk);
 		release(anim.attack);
+		release(anim.carry);
 	}
 	if (projectile_tex_ != 0) glDeleteTextures(1, &projectile_tex_);
 	projectile_tex_ = 0;
@@ -577,7 +578,7 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 		CharacterAnim const *anim = find_anim(selected_troop_name(selected_troop), Team::BLUE);
 		if (anim != nullptr && anim->walk.ready()) {
 		glm::vec2 ghost_half = anim->walk.half;
-		glm::vec2 ghost_at = anim->sprite_center(glm::vec2(World::get_world()->map.cell_center(hover_col, hover_row)), false, false);
+		glm::vec2 ghost_at = anim->sprite_center(glm::vec2(World::get_world()->map.cell_center(hover_col, hover_row)), 1, false);
 		glm::vec2 ghost_shadow = ghost_at;
 		if (selected_troop == TroopType::ORANGE_FLYER) ghost_at.y += flight_altitude;
 		GLuint ghost_tex = anim->walk.frames[0];
@@ -1357,6 +1358,10 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 		anim.attack.frames.assign((size_t)desc.attack_frames, 0);
 		load_frames(desc.attack_prefix, desc.attack_frames, anim.attack.frames.data(), anim.attack.uv_min, anim.attack.uv_max, anim.attack.half, anim.attack.offset, scale);
 	}
+	if (desc.carry_prefix != nullptr && desc.carry_prefix[0] != '\0' && desc.walk_frames > 0) {
+		anim.carry.frames.assign((size_t)desc.walk_frames, 0);
+		load_frames(desc.carry_prefix, desc.walk_frames, anim.carry.frames.data(), anim.carry.uv_min, anim.carry.uv_max, anim.carry.half, anim.carry.offset, scale);
+	}
 	if (desc.center_bar_icon && desc.walk_frames > 0) {
 		// Alpha-weighted middle of the first walk frame, measured across the walk crop.
 		glm::uvec2 size(0);
@@ -1383,6 +1388,7 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 	constexpr float place_lift = 0.45f;
 	anim.walk.offset.y += place_lift;
 	if (anim.attack.ready()) anim.attack.offset.y += place_lift;
+	if (anim.carry.ready()) anim.carry.offset.y += place_lift;
 	characters_.push_back(std::move(anim));
 }
 
@@ -1402,8 +1408,8 @@ void PlayMode::load_troop_sprite() {
 		{"PineappleHealer", Team::RED, "RedTeam/Pineapple/Walk/PineappleHealer_Walk-", 10, "RedTeam/Pineapple/Attack/PineappleHealer_Heal-", 14, false, true, true, false},
 		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlying_Walk-", 5, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 13, false, true, true, true},
 		{"OrangeFlyer", Team::RED, "RedTeam/Orange/Walk/OrangeFlying_Walk-", 5, "RedTeam/Orange/Attack/OrangeFlyer_Attack-", 13, false, true, true, true},
-		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "BlueTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false},
-		{"BlueberryCollector", Team::RED, "RedTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "RedTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false}
+		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "BlueTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false, "BlueTeam/Blueberry/Walk-Collected/BlueberryCollector_Walk-"},
+		{"BlueberryCollector", Team::RED, "RedTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "RedTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false, "RedTeam/Blueberry/Walk-Collected/BlueberryCollector_Walk-"}
 	};
 	for (auto const &desc : roster) load_character(desc);
 	load_sprite_png("Projectiles/banana_projectile.png", projectile_tex_, projectile_uv_min_, projectile_uv_max_, projectile_half_, 0.2f);
@@ -1456,10 +1462,9 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		float y = troop->get_position().y;
 		CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
 		if (anim == nullptr) return y;
-		bool attacking = anim->attacking_pose(troop->get_pose());
-		AnimClip const &clip = anim->clip_for(attacking);
+		AnimClip const &clip = anim->clip_for(troop->get_pose());
 		if (!clip.ready()) return y;
-		glm::vec2 center = anim->sprite_center(troop->get_position(), attacking, troop->faces_left());
+		glm::vec2 center = anim->sprite_center(troop->get_position(), troop->get_pose(), troop->faces_left());
 		float feet = center.y - clip.half.y;
 		if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) feet += flight_altitude + drop_lift(troop);
 		return feet;
@@ -1498,10 +1503,9 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 			Troop *troop = layer.troop;
 			CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
 			if (anim == nullptr || !anim->walk.ready()) continue;
-			bool attacking = anim->attacking_pose(troop->get_pose());
-			AnimClip const &clip = anim->clip_for(attacking);
+			AnimClip const &clip = anim->clip_for(troop->get_pose());
 			glm::vec2 half = clip.half;
-			glm::vec2 center = anim->sprite_center(troop->get_position(), attacking, troop->faces_left());
+			glm::vec2 center = anim->sprite_center(troop->get_position(), troop->get_pose(), troop->faces_left());
 
 			glm::u8vec3 color;
 			if (attack_targets.contains(troop))
@@ -1585,7 +1589,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
 		if (anim == nullptr) continue;
 		bool attacking = anim->attacking_pose(troop->get_pose());
-		AnimClip const &clip = anim->clip_for(attacking);
+		AnimClip const &clip = anim->clip_for(troop->get_pose());
 		if (!clip.ready()) continue;
 		float anim_time = attacking ? troop->get_attack_time() : troop->get_walk_time();
 		if (attacking && troop->get_attack_rate() > 1e-4f
@@ -1594,7 +1598,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		int frame = anim_frame(anim_time, clip.count());
 		if (clip.frames[(size_t)frame] == 0) continue;
 		bool face_left = troop->faces_left();
-		glm::vec2 c = anim->sprite_center(troop->get_position(), attacking, face_left);
+		glm::vec2 c = anim->sprite_center(troop->get_position(), troop->get_pose(), face_left);
 		bool flying = troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying;
 		float grow = 1.0f;
 		if (troop->is_sprouting()) {
@@ -1698,12 +1702,11 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 			if (max_hp <= 0 || hp >= max_hp) continue;
 			float filled = std::clamp(float(hp) / float(max_hp), 0.0f, 1.0f);
 			CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
-			bool attacking = anim != nullptr && anim->attacking_pose(troop->get_pose());
 			glm::vec2 half = glm::vec2(0.7f);
 			glm::vec2 c = troop->get_position();
 			if (anim != nullptr && anim->walk.ready()) {
-				half = anim->clip_for(attacking).half;
-				c = anim->sprite_center(c, attacking, troop->faces_left());
+				half = anim->clip_for(troop->get_pose()).half;
+				c = anim->sprite_center(c, troop->get_pose(), troop->faces_left());
 				if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) c.y += flight_altitude;
 			} else if (team == Team::TREE || team == Team::ENEMY_TREE) {
 				half = glm::vec2(1.6f);
