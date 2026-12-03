@@ -29,8 +29,3 @@ Choose your moment to recruit, shape your squad, and adapt as the battle unfolds
 
 Choose **Level 1** or **Level 2** from the title screen, or select **How to Play** for a guided tutorial.
 
-## Screenshot
-
-![Fruit Wars gameplay screenshot](screenshot.png)
-
-This game was built with [NEST](NEST.md).

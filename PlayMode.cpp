@@ -1348,7 +1348,7 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 	anim.troop_name = desc.troop_name;
 	anim.team = desc.team;
 	anim.art_faces_left = desc.art_faces_left;
-	anim.show_in_bar = desc.show_in_bar;
+	anim.show_in_bar = desc.show_in_bar && desc.team == Team::BLUE;
 	anim.fit_bar_icon = desc.fit_bar_icon;
 
 	anim.walk.frames.assign((size_t)desc.walk_frames, 0);
