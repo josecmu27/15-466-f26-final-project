@@ -47,6 +47,7 @@ struct PlayMode : Mode {
 	bool mouse_to_world(glm::vec3 &hit) const;
 	void refresh_hover();
 	bool pointer_on_slot();
+	int hovered_bar_slot() const;
 	float map_aspect() const;
 
 	// Drops a cherry brawler at the center of the grass cell under `world`.
@@ -80,6 +81,9 @@ struct PlayMode : Mode {
 	float played_seconds_ = 0.0f;
 	bool restart_ = false;
 	bool to_title_ = false;
+	glm::vec2 command_feedback_position_ = glm::vec2(0.0f);
+	OrderType command_feedback_type_ = OrderType::None;
+	float command_feedback_timer_ = 0.0f;
 	// RESTART / TITLE under VICTORY!/DEFEAT! (0 = RESTART, 1 = TITLE, -1 = none).
 	int end_hover_ = -1;
 	int end_pressed_ = -1;
