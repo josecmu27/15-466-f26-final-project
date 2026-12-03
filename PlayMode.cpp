@@ -1397,10 +1397,13 @@ void PlayMode::load_troop_sprite() {
 		{"CherryBrawler", Team::BLUE, "BlueTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "BlueTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, true, false, false},
 		{"CherryBrawler", Team::RED, "RedTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "RedTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, false, false, false},
 		{"BananaRanged", Team::BLUE, "BlueTeam/Banana/Walk/BananaRanged_Walk-", 11, "BlueTeam/Banana/Attack/BananaRanged_Attack-", 16, false, true, true, false},
-		{"BananaRanged", Team::RED, "RedTeam/Banana/Walk/BananaRanged_Walk-", 11, nullptr, 0, false, false, true, false},
-		{"PineappleHealer", Team::BLUE, "BlueTeam/Pineapple/Walk/PineappleHealer_Walk-", 1, "BlueTeam/Pineapple/Attack/PineappleHealer_Attack-", 1, false, true, true, false},
-		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlyer_Walk-", 1, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 1, false, true, true, true},
-		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 1, "BlueTeam/Blueberry/Attack/BlueberryCollector_Attack-", 1, false, true, true, false},
+		{"BananaRanged", Team::RED, "RedTeam/Banana/Walk/BananaRanged_Walk-", 11, "RedTeam/Banana/Attack/RBananaRanged_Attack-", 16, false, false, true, false},
+		{"PineappleHealer", Team::BLUE, "BlueTeam/Pineapple/Walk/PineappleHealer_Walk-", 10, "BlueTeam/Pineapple/Attack/PineappleHealer_Heal-", 14, false, true, true, false},
+		{"PineappleHealer", Team::RED, "RedTeam/Pineapple/Walk/PineappleHealer_Walk-", 10, "RedTeam/Pineapple/Attack/PineappleHealer_Heal-", 14, false, true, true, false},
+		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlying_Walk-", 5, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 13, false, true, true, true},
+		{"OrangeFlyer", Team::RED, "RedTeam/Orange/Walk/OrangeFlying_Walk-", 5, "RedTeam/Orange/Attack/OrangeFlyer_Attack-", 13, false, true, true, true},
+		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "BlueTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false},
+		{"BlueberryCollector", Team::RED, "RedTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "RedTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false}
 	};
 	for (auto const &desc : roster) load_character(desc);
 	load_sprite_png("Projectiles/banana_projectile.png", projectile_tex_, projectile_uv_min_, projectile_uv_max_, projectile_half_, 0.2f);

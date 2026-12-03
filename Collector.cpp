@@ -38,9 +38,19 @@ void Collector::update(float elapsed)
 	
     // Drop current resource to base
     if (auto drop = carried_water_drop.lock()) {
-        drop->position = position + glm::vec2(0.0f, 0.5f);
+
         glm::vec2 deposit_position = friendly_tree_edge(position, team);
+
+		glm::vec2 direction = deposit_position - position;
+
+		if (direction.x >= 0.0f) {
+			drop->position = position + glm::vec2(0.5f, -0.25f);
+		} else {
+			drop->position = position + glm::vec2(-0.5f, -0.25f);
+		}
+
 		
+
         if (glm::distance(position, deposit_position) <= collector_data->deposit_radius) {
 			world->add_resources(team, drop->value);
             drop->being_carried = false;
