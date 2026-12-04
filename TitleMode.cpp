@@ -23,14 +23,16 @@ using namespace UiDraw;
 
 namespace {
 
-// Buttons sit low, under the two lineups (all the same size):
-const glm::vec2 kLevel1Center(0.0f, -0.32f);
-const glm::vec2 kLevel2Center(0.0f, -0.47f);
-const glm::vec2 kHowCenter(0.0f, -0.62f);
-const glm::vec2 kSettingsCenter(0.0f, -0.77f);
-const glm::vec2 kQuitCenter(0.0f, -0.92f);
+// Menu buttons stack down the bottom-left corner (all the same size), clear of the title art.
+constexpr float kLevel1Y = -0.32f;
+constexpr float kLevel2Y = -0.47f;
+constexpr float kHowY = -0.62f;
+constexpr float kSettingsY = -0.77f;
+constexpr float kQuitY = -0.92f;
 const glm::vec2 kBackCenter(0.0f, -0.72f);
 const glm::vec2 kButtonHalf(0.40f, 0.062f);
+// The column keeps the same gap from the left edge as CREDITS keeps from the right edge.
+glm::vec2 menu_center(float aspect, float y) { return glm::vec2(-aspect + 0.06f + kButtonHalf.x, y); }
 // Every button on this screen uses the same label size.
 constexpr float kLabelH = 0.068f;
 // CREDITS sits alone in the bottom-right corner; same height as the menu buttons so its label fits.
@@ -149,12 +151,13 @@ glm::vec2 TitleMode::mouse_ui() const {
 TitleMode::Button TitleMode::button_at(glm::vec2 ui) const {
 	if (settings_.is_open()) return Button::None;
 	if (credits_open_) return inside_button(ui, kBackCenter) ? Button::Back : Button::None;
-	if (inside_button(ui, kLevel1Center)) return Button::Level1;
-	if (inside_button(ui, kLevel2Center)) return Button::Level2;
-	if (inside_button(ui, kHowCenter)) return Button::How;
-	if (inside_button(ui, kSettingsCenter)) return Button::Settings;
-	if (inside_button(ui, credits_center(aspect()), kCreditsHalf)) return Button::Credits;
-	if (inside_button(ui, kQuitCenter)) return Button::Quit;
+	float asp = aspect();
+	if (inside_button(ui, menu_center(asp, kLevel1Y))) return Button::Level1;
+	if (inside_button(ui, menu_center(asp, kLevel2Y))) return Button::Level2;
+	if (inside_button(ui, menu_center(asp, kHowY))) return Button::How;
+	if (inside_button(ui, menu_center(asp, kSettingsY))) return Button::Settings;
+	if (inside_button(ui, credits_center(asp), kCreditsHalf)) return Button::Credits;
+	if (inside_button(ui, menu_center(asp, kQuitY))) return Button::Quit;
 	return Button::None;
 }
 
@@ -356,26 +359,29 @@ void TitleMode::draw(glm::uvec2 const &drawable_size) {
 		draw_bold_text(text, *ui_font, "BACK", kBackCenter + button_lift(Button::Back), kLabelH, 0.002f, kInk);
 	} else if (!settings_.is_open()) {
 		Mesh controls;
-		// A dark plate so the labels stay readable over the fighters' feet.
-		paint_polygon(controls, round_rect(glm::vec2(-0.52f, -1.04f), glm::vec2(0.52f, -0.23f), 0.08f, 4), glm::u8vec4(16, 10, 12, 215));
+		glm::vec2 level1_at = menu_center(asp, kLevel1Y);
+		glm::vec2 level2_at = menu_center(asp, kLevel2Y);
+		glm::vec2 how_at = menu_center(asp, kHowY);
+		glm::vec2 settings_at = menu_center(asp, kSettingsY);
+		glm::vec2 quit_at = menu_center(asp, kQuitY);
 		auto menu_button = [&](Button button, glm::vec2 center, glm::u8vec4 fill, glm::u8vec4 fill_hover) {
 			paint_button(controls, center, kButtonHalf, button_lift(button), hover_ == button ? fill_hover : fill);
 		};
-		menu_button(Button::Level1, kLevel1Center, kCherry, kCherryLight);
-		menu_button(Button::Level2, kLevel2Center, kCherry, kCherryLight);
-		menu_button(Button::How, kHowCenter, kPaperShade, kPaperLight);
-		menu_button(Button::Settings, kSettingsCenter, kPaperShade, kPaperLight);
-		menu_button(Button::Quit, kQuitCenter, kPaperShade, kPaperLight);
-		glm::vec2 credits_at = credits_center(aspect());
+		menu_button(Button::Level1, level1_at, kCherry, kCherryLight);
+		menu_button(Button::Level2, level2_at, kCherry, kCherryLight);
+		menu_button(Button::How, how_at, kPaperShade, kPaperLight);
+		menu_button(Button::Settings, settings_at, kPaperShade, kPaperLight);
+		menu_button(Button::Quit, quit_at, kPaperShade, kPaperLight);
+		glm::vec2 credits_at = credits_center(asp);
 		paint_button(controls, credits_at, kCreditsHalf, button_lift(Button::Credits), hover_ == Button::Credits ? kPaperLight : kPaperShade);
 		draw_color_mesh(controls, clip_from_ui);
 
 		TextRenderer text(clip_from_ui);
-		draw_bold_text(text, *ui_font, "LEVEL 1", kLevel1Center + button_lift(Button::Level1), kLabelH, 0.002f, kCream);
-		draw_bold_text(text, *ui_font, "LEVEL 2", kLevel2Center + button_lift(Button::Level2), kLabelH, 0.002f, kCream);
-		draw_bold_text(text, *ui_font, "HOW TO PLAY", kHowCenter + button_lift(Button::How), kLabelH, 0.002f, kInk);
-		draw_bold_text(text, *ui_font, "SETTINGS", kSettingsCenter + button_lift(Button::Settings), kLabelH, 0.002f, kInk);
-		draw_bold_text(text, *ui_font, "QUIT", kQuitCenter + button_lift(Button::Quit), kLabelH, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "LEVEL 1", level1_at + button_lift(Button::Level1), kLabelH, 0.002f, kCream);
+		draw_bold_text(text, *ui_font, "LEVEL 2", level2_at + button_lift(Button::Level2), kLabelH, 0.002f, kCream);
+		draw_bold_text(text, *ui_font, "HOW TO PLAY", how_at + button_lift(Button::How), kLabelH, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "SETTINGS", settings_at + button_lift(Button::Settings), kLabelH, 0.002f, kInk);
+		draw_bold_text(text, *ui_font, "QUIT", quit_at + button_lift(Button::Quit), kLabelH, 0.002f, kInk);
 		draw_bold_text(text, *ui_font, "CREDITS", credits_at + button_lift(Button::Credits), kLabelH, 0.002f, kInk);
 	}
 
