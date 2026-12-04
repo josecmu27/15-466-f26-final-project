@@ -58,8 +58,9 @@ void SpawnDirector::enter_state(DirectorState new_state) {
 }
 
 void SpawnDirector::update(float elapsed) {
-    match_time_left -= elapsed;
-    if (match_time_left <= 0.0f) return; 
+    // Matches have no time limit, so once this countdown runs out the director keeps
+    // spawning and stays in its endgame pacing until a tree falls.
+    match_time_left = std::max(0.0f, match_time_left - elapsed);
     scan_world();
     update_intensity(elapsed);
     update_state(elapsed);

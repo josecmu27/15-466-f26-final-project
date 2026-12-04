@@ -3,6 +3,17 @@
 
 World* World::instance = nullptr;
 
+namespace {
+
+// Each tree fights for the fruit that defend it, so their shots fly past it.
+Team side_of(Team team) {
+    if (team == Team::TREE) return Team::BLUE;
+    if (team == Team::ENEMY_TREE) return Team::RED;
+    return team;
+}
+
+}
+
 void World::clear()
 {
     troops.clear();
@@ -89,7 +100,7 @@ void World::handle_collisions()
         for (auto &projectile : projectiles)
         {
             if (projectile->is_inactive()) continue; // each shot hits at most one troop
-            if (projectile->get_team() == troop->get_team()) continue;
+            if (side_of(projectile->get_team()) == side_of(troop->get_team())) continue;
             
             float dist_squared = (troop->get_position().x - projectile->get_position().x) *
                                  (troop->get_position().x - projectile->get_position().x) + 
@@ -101,7 +112,9 @@ void World::handle_collisions()
                                        (troop->get_troop_radius() + projectile->get_radius());
 
             if (dist_squared <= radius_sum_squared){
-                troop->set_health(troop->get_health() - projectile->get_damage());
+                // take_damage, not set_health: a collector shot down drops its water, and a hit
+                // breaks a move order the same way a melee hit does.
+                troop->take_damage(projectile->get_damage());
                 GameAudio::play_at(GameAudio::Sfx::RangedAttack, troop->get_position());
                 projectile->set_inactive();
             }
