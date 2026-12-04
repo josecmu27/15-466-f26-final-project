@@ -288,15 +288,19 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 	if (evt.type == SDL_EVENT_KEY_DOWN) {
 		switch(evt.key.scancode) {
 			case SDL_SCANCODE_W:
+			case SDL_SCANCODE_UP:
 				pan_up = true;
 				return true;
 			case SDL_SCANCODE_A:
+			case SDL_SCANCODE_LEFT:
 				pan_left = true;
 				return true;
 			case SDL_SCANCODE_S:
+			case SDL_SCANCODE_DOWN:
 				pan_down = true;
 				return true;
 			case SDL_SCANCODE_D:
+			case SDL_SCANCODE_RIGHT:
 				pan_right = true;
 				return true;
 			default: break;
@@ -305,15 +309,19 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 	if (evt.type == SDL_EVENT_KEY_UP) {
 		switch(evt.key.scancode) {
 			case SDL_SCANCODE_W:
+			case SDL_SCANCODE_UP:
 				pan_up = false;
 				return true;
 			case SDL_SCANCODE_A:
+			case SDL_SCANCODE_LEFT:
 				pan_left = false;
 				return true;
 			case SDL_SCANCODE_S:
+			case SDL_SCANCODE_DOWN:
 				pan_down = false;
 				return true;
 			case SDL_SCANCODE_D:
+			case SDL_SCANCODE_RIGHT:
 				pan_right = false;
 				return true;
 			default: break;
@@ -926,7 +934,7 @@ char const *practice_prompt(int lesson) {
 		case 3: return "Right-click the enemy cherry to attack it.";
 		case 4: return "Drag a blueberry onto your side. It gathers water drops and seeds.";
 		case 5: return "It hauls the resource home.";
-		default: return "Destroy the enemy tree on the right to win.";
+		default: return "Destroy the enemy tree on the right to win. On a larger map, use WASD/arrow keys to see.";
 	}
 }
 
