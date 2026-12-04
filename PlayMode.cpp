@@ -163,6 +163,8 @@ PlayMode::~PlayMode() {
 	}
 	for (auto &root : roots) {
 		if (root.tex != 0) glDeleteTextures(1, &root.tex);
+		if (root.button_tex != 0) glDeleteTextures(1, &root.button_tex);
+		root.button_tex = 0;
 		root.tex = 0;
 	}
 	if (projectile_tex_ != 0) glDeleteTextures(1, &projectile_tex_);
@@ -351,6 +353,24 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 		}
 		return false;
 	}
+	if (paused_ && evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN && evt.button.button == SDL_BUTTON_LEFT) {
+		int i = upgrade_hover;
+		if (i >= 0 && ! roots[i].unlocked) {
+			std::string const &name = roots[i].name;
+			bool ready = false;
+			if (name[0] == 'c' || name[0] == 'h') {
+				if (name[1] == '1' || roots[i - 1].unlocked)
+					ready = true;
+			} else {
+				ready = true;
+			}
+			if (ready) {
+				roots[i].unlocked = true;
+				GameAudio::play(GameAudio::Sfx::UiConfirm);
+			}
+		}
+		return true;
+	}
 	if (evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN && evt.button.button == SDL_BUTTON_LEFT) {
 		mouse = glm::vec2(evt.button.x, evt.button.y);
 		dragging_ = pointer_on_slot();
@@ -485,6 +505,20 @@ void PlayMode::update(float elapsed) {
 
 	float upgrade_d = paused_ ? 1.0f : -1.0f;
 	upgrade_t = std::clamp(upgrade_t + elapsed * 3.0f * upgrade_d, 0.0f, 1.0f);
+
+	int hover = -1;
+	glm::vec3 hit;
+	if (paused_ && upgrade_t >= 1.0f && mouse_to_world(hit)) {
+		glm::vec2 tree = World::get_world()->map.base_center(false);
+		float tree_top = tree.y + World::get_world()->map.base_half().y;
+		glm::vec2 img_bl(tree.x - 1920.0f / roots_px_per_unit, tree_top - 1620.0f / roots_px_per_unit);
+		for (size_t i = 0; i < roots.size(); i++) {
+			if (roots[i].has_button) {
+				if (glm::distance(glm::vec2(hit), img_bl + roots[i].button_px) <= roots[i].icon_half.y) hover = int(i);
+			}
+		}
+		upgrade_hover = hover;
+	}
 
 	if (settings_.is_open()) return;
 
@@ -1264,7 +1298,18 @@ void PlayMode::load_roots() {
 		"g1","g2","g3",
 		"h1","h2","h3",
 	};
-	for (char const *name : names) {
+	static glm::vec2 const positions[] = {
+		{0, 0},
+		{221, 1234},  {458, 1247},  {627, 1245},
+		{863, 780},   {849, 1071},  {845, 1355},
+		{1074, 1230}, {1219, 1236}, {1433, 1226},
+		{1681, 1203}, {1922, 1221}, {2141, 1225},
+		{2332, 1267}, {2539, 1270}, {2758, 1261},
+		{2961, 1255}, {3137, 1263}, {3317, 1261},
+		{3521, 961},  {3521, 1218}, {3507, 1432},
+	};
+	for (int i = 0; i < 22; i++) {
+		char const *name = names[i];
 		glm::uvec2 size(0);
 		std::vector<glm::u8vec4> pixels;
 		load_png(data_path(std::string("roots/") + name + ".png"), &size, &pixels, LowerLeftOrigin);
@@ -1284,6 +1329,13 @@ void PlayMode::load_roots() {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glGenerateMipmap(GL_TEXTURE_2D);
 		glBindTexture(GL_TEXTURE_2D, 0);
+
+		if (name[0] != 'a') {
+			piece.has_button = true;
+			piece.button_px = glm::vec2(positions[i].x, 1620.0f - positions[i].y) / roots_px_per_unit;
+			load_sprite_png("upgrades/" + std::string(name) + ".png", piece.button_tex, piece.button_uv_min, piece.button_uv_max, piece.icon_half, upgrade_button_size);
+			piece.unlocked = false;
+		}
 
 		roots.push_back(piece);
 	}
@@ -2214,6 +2266,38 @@ void PlayMode::draw_upgrade_view(glm::mat4 const &clip) {
 		glm::vec2 mn = img_bl + root.mn;
 		glm::vec2 mx = img_bl + root.mx;
 		draw_sprite(clip, 0.5f * (mn + mx), 0.5f * (mx - mn), tint, root.tex, glm::vec2(0.0f), glm::vec2(1.0f));
+	}
+
+	static char const *troops[] = {
+		"CherryBrawler",
+		"BananaRanged",
+		"PineappleHealer",
+		"OrangeFlyer",
+		"BlueberryCollector"
+	};
+	static glm::vec2 const positions[] = {
+		glm::vec2(412, 1000),
+		glm::vec2(1237, 978),
+		glm::vec2(1935, 935),
+		glm::vec2(2558, 1006),
+		glm::vec2(3132, 989)
+	};
+
+	for (size_t i = 0; i < std::size(troops); i++) {
+		CharacterAnim const *anim = find_anim(troops[i], Team::BLUE);
+		glm::vec2 half = anim->walk.half * (0.5f * upgrade_troop_size / anim->walk.half.y);
+		glm::vec2 foot = img_bl + glm::vec2(positions[i].x, 1620.0f - positions[i].y) / roots_px_per_unit;
+		draw_sprite(clip, foot + glm::vec2(0.0f, half.y), half, tint, anim->walk.frames[0], anim->walk.uv_min, anim->walk.uv_max);
+	}
+
+	for (size_t i = 0; i < roots.size(); i++) {
+		RootPiece const &root = roots[i];
+		if (root.has_button) {
+			float grow = (int(i) == upgrade_hover && !root.unlocked) ? 1.15f : 1.0f;
+			uint8_t shade = root.unlocked ? 255 : 120;
+			glm::u8vec4 button_tint(shade, shade, shade, alpha);
+			draw_sprite(clip, img_bl + root.button_px, root.icon_half * grow, button_tint, root.button_tex, root.button_uv_min, root.button_uv_max);
+		}
 	}
 
 	World::get_world()->map.draw_bases(clip);

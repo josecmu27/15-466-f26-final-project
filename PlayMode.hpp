@@ -49,10 +49,20 @@ struct PlayMode : Mode {
 		glm::vec2 mn = glm::vec2(0.0f);
 		glm::vec2 mx = glm::vec2(0.0f);
 		bool unlocked = true;
+
+		bool has_button = false;
+		glm::vec2 button_px = glm::vec2(0.0f);
+		GLuint button_tex = 0;
+		glm::vec2 button_uv_min = glm::vec2(0.0f);
+		glm::vec2 button_uv_max = glm::vec2(1.0f);
+		glm::vec2 icon_half = glm::vec2(0.0f);
 	};
 	std::vector<RootPiece> roots;
 	static constexpr float roots_px_per_unit = 81.0f;
 	float upgrade_t = 0.0f;
+	int upgrade_hover = -1;
+	static constexpr float upgrade_button_size = 1.75f;
+	static constexpr float upgrade_troop_size = 2.9f;
 	void load_roots();
 	RootPiece *find_root(std::string const &name);
 
