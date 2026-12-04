@@ -653,7 +653,6 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 	if (practice_) draw_practice_hints(clip);
 	if (Settings::film_effect) World::get_world()->map.draw_film(glm::mat4(1.0f), time_);
 	if (upgrade_t > 0.0f) draw_upgrade_view(clip);
-	if (paused_) draw_pause_overlay();
 	if (dragging_ && World::get_world()->map.can_place(hover_col, hover_row)) {
 		glm::u8vec4 ghost(255, 255, 255, 170);
 		CharacterAnim const *anim = find_anim(selected_troop_name(selected_troop), Team::BLUE);
@@ -687,7 +686,6 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 	glViewport(0, 0, (GLsizei)drawable_size.x, (GLsizei)drawable_size.y);
 	draw_bar();
 	draw_unit_stats();
-	if (!practice_) draw_match_clock();
 	if (practice_) draw_practice_banner();
 	if (won_) draw_victory_overlay();
 	else if (lost_) draw_defeat_overlay();
@@ -934,7 +932,7 @@ char const *practice_prompt(int lesson) {
 
 // Shown under the main line once resources matter, and again on the summary.
 char const *practice_aside(int lesson) {
-	if (lesson == 5 || lesson >= kPracticeSummary) return "In a match, resources cap at 10. You can also press spacebar to spend seeds on upgrades.";
+	if (lesson == 5 || lesson >= kPracticeSummary) return "In a match, resources cap at 10. You can press spacebar to spend seeds on upgrades.";
 	return nullptr;
 }
 
@@ -2084,6 +2082,13 @@ void PlayMode::draw_troop_description() {
 	glDisable(GL_BLEND);
 }
 
+std::string match_clock_text(float seconds) {
+	int total = std::max(0, (int)std::floor(seconds));
+	int minutes = total / 60;
+	int secs = total % 60;
+	return std::to_string(minutes) + ":" + (secs < 10 ? "0" : "") + std::to_string(secs);
+}
+
 // Counts living fighters on each side; the trees are bases, so they aren't included.
 void PlayMode::draw_unit_stats() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
@@ -2112,10 +2117,14 @@ void PlayMode::draw_unit_stats() {
 		std::string text;
 		glm::vec2 anchor_left;
 		glm::u8vec4 fill;
+		glm::u8vec4 text_color;
 	};
-	Chip chips[2] = {
-		{"BLUE " + std::to_string(blues), chip_center(0), glm::u8vec4(36, 84, 176, 235)},
-		{"RED " + std::to_string(reds), chip_center(1), glm::u8vec4(176, 42, 48, 235)},
+	glm::u8vec4 cream(255, 236, 196, 255);
+
+	Chip chips[3] = {
+		{match_clock_text(played_seconds_), chip_center(0), glm::u8vec4(236, 222, 186, 235),  glm::u8vec4(27, 16, 18, 255)},
+		{"BLUE " + std::to_string(blues), chip_center(1), glm::u8vec4(36, 84, 176, 235), cream},
+		{"RED " + std::to_string(reds), chip_center(2), glm::u8vec4(176, 42, 48, 235), cream},
 	};
 
 	float px_w = 2.0f / float(window_size.x);
@@ -2124,8 +2133,8 @@ void PlayMode::draw_unit_stats() {
 	float pad_x = text_px * 0.42f;
 	float pad_y = text_px * 0.22f;
 	std::vector< ColorVertex > chips_mesh;
-	glm::vec3 anchors[2];
-	for (int i = 0; i < 2; ++i) {
+	glm::vec3 anchors[std::size(chips)];
+	for (int i = 0; i < std::size(chips); ++i) {
 		float advance = 0.0f;
 		ui_font->layout(chips[i].text, &advance);
 		float text_w = advance * scale;
@@ -2157,60 +2166,9 @@ void PlayMode::draw_unit_stats() {
 		TextRenderer renderer(glm::mat4(1.0f));
 		glm::vec3 x_axis(scale * px_w, 0.0f, 0.0f);
 		glm::vec3 y_axis(0.0f, scale * px_h, 0.0f);
-		glm::u8vec4 cream(255, 236, 196, 255);
-		renderer.draw_text(*ui_font, chips[0].text, anchors[0], x_axis, y_axis, cream);
-		renderer.draw_text(*ui_font, chips[1].text, anchors[1], x_axis, y_axis, cream);
-	}
-	glDisable(GL_BLEND);
-}
-
-std::string match_clock_text(float seconds) {
-	int total = std::max(0, (int)std::floor(seconds));
-	int minutes = total / 60;
-	int secs = total % 60;
-	return std::to_string(minutes) + ":" + (secs < 10 ? "0" : "") + std::to_string(secs);
-}
-
-void PlayMode::draw_match_clock() {
-	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
-
-	std::string text = match_clock_text(played_seconds_);
-	float text_px = float(window_size.y) * 0.04f;
-	float advance = 0.0f;
-	ui_font->layout(text, &advance);
-	float scale = text_px / float(ui_font->pixel_height);
-	float text_w = advance * scale;
-	float pad_x = text_px * 0.55f;
-	float pad_y = text_px * 0.28f;
-	float px_w = 2.0f / float(window_size.x);
-	float px_h = 2.0f / float(window_size.y);
-	float top = text_px * 0.45f;
-	float cy = 1.0f - (top + text_px * 0.5f) * px_h;
-	glm::vec2 mn(-(text_w * 0.5f + pad_x) * px_w, cy - (text_px * 0.5f + pad_y) * px_h);
-	glm::vec2 mx( (text_w * 0.5f + pad_x) * px_w, cy + (text_px * 0.5f + pad_y) * px_h);
-
-	glm::u8vec4 fill(236, 222, 186, 235);
-	glm::u8vec4 glyph(27, 16, 18, 255);
-	std::vector< ColorVertex > mesh;
-	add_round_rect(mesh, mn, mx, pad_y * px_w, pad_y * px_h, glm::u8vec4(27, 16, 18, 255));
-	float inset = text_px * 0.06f;
-	add_round_rect(mesh, mn + glm::vec2(inset * px_w, inset * px_h), mx - glm::vec2(inset * px_w, inset * px_h), pad_y * px_w, pad_y * px_h, fill);
-
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glBindBuffer(GL_ARRAY_BUFFER, bar_vbo_);
-	glBufferData(GL_ARRAY_BUFFER, mesh.size() * sizeof(ColorVertex), mesh.data(), GL_DYNAMIC_DRAW);
-	glUseProgram(color_program->program);
-	glBindVertexArray(bar_vao_);
-	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
-	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mesh.size());
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glUseProgram(0);
-	{
-		TextRenderer renderer(glm::mat4(1.0f));
-		glm::vec3 anchor(-0.5f * text_w * px_w, cy - kFontCapCenter * text_px * px_h, 0.0f);
-		renderer.draw_text(*ui_font, text, anchor, glm::vec3(scale * px_w, 0.0f, 0.0f), glm::vec3(0.0f, scale * px_h, 0.0f), glyph);
+		for (int i = 0; i < std::size(chips); i++) {
+			renderer.draw_text(*ui_font, chips[i].text, anchors[i], x_axis, y_axis, chips[i].text_color);
+		}
 	}
 	glDisable(GL_BLEND);
 }
@@ -2426,51 +2384,6 @@ void PlayMode::draw_upgrade_view(glm::mat4 const &clip) {
 	}
 
 	World::get_world()->map.draw_bases(clip);
-}
-
-// Drawn in the map viewport's clip space, so the bottom bar stays undimmed.
-void PlayMode::draw_pause_overlay() {
-	if (bar_vao_ == 0) return;
-
-	struct ColorVertex {
-		glm::vec3 Position;
-		glm::u8vec4 Color;
-	};
-	std::vector< ColorVertex > verts;
-	auto rect = [&](glm::vec2 mn, glm::vec2 mx, glm::u8vec4 color) {
-		verts.push_back({glm::vec3(mn.x, mn.y, 0.0f), color});
-		verts.push_back({glm::vec3(mx.x, mn.y, 0.0f), color});
-		verts.push_back({glm::vec3(mx.x, mx.y, 0.0f), color});
-		verts.push_back({glm::vec3(mn.x, mn.y, 0.0f), color});
-		verts.push_back({glm::vec3(mx.x, mx.y, 0.0f), color});
-		verts.push_back({glm::vec3(mn.x, mx.y, 0.0f), color});
-	};
-
-	// Two-bar pause icon, top center. Widths are divided by aspect so it isn't stretched.
-	float aspect = map_aspect();
-	glm::vec2 half(0.03f / aspect, 0.08f);
-	float offset = 0.055f / aspect;
-	float icon_y = 0.84f;
-	glm::vec2 shadow(0.008f / aspect, -0.008f);
-	for (float side : {-1.0f, 1.0f}) {
-		glm::vec2 c(side * offset, icon_y);
-		rect(c - half + shadow, c + half + shadow, glm::u8vec4(27, 16, 18, 200));
-		rect(c - half, c + half, glm::u8vec4(255, 236, 196, 255));
-	}
-
-	glDisable(GL_DEPTH_TEST);
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glBindBuffer(GL_ARRAY_BUFFER, bar_vbo_);
-	glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(ColorVertex), verts.data(), GL_DYNAMIC_DRAW);
-	glUseProgram(color_program->program);
-	glBindVertexArray(bar_vao_);
-	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
-	glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts.size()));
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glUseProgram(0);
-	glDisable(GL_BLEND);
 }
 
 float PlayMode::drop_icon_aspect() const {
