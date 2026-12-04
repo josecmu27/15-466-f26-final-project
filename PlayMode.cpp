@@ -923,18 +923,18 @@ constexpr int kPracticeDropValue = 5;
 char const *practice_prompt(int lesson) {
 	switch (lesson) {
 		case 0: return "Drag the cherry from the bar onto your side.";
-		case 1: return "Drag a box around the cherry to select it.";
+		case 1: return "Note that the cherry cost water. Drag a box around the cherry to select it.";
 		case 2: return "Right-click open ground. The flag is one example.";
 		case 3: return "Right-click the enemy cherry to attack it.";
-		case 4: return "Drag a blueberry onto your side. It gathers water drops.";
-		case 5: return "It hauls the water drop home for resources.";
+		case 4: return "Drag a blueberry onto your side. It gathers water drops and seeds.";
+		case 5: return "It hauls the resource home.";
 		default: return "Destroy the enemy tree on the right to win.";
 	}
 }
 
 // Shown under the main line once resources matter, and again on the summary.
 char const *practice_aside(int lesson) {
-	if (lesson == 5 || lesson >= kPracticeSummary) return "In a match, resources cap at 10.";
+	if (lesson == 5 || lesson >= kPracticeSummary) return "In a match, resources cap at 10. You can also press spacebar to spend seeds on upgrades.";
 	return nullptr;
 }
 
