@@ -117,8 +117,11 @@ void World::cleanup_defeated_troops()
         {
             Team team = (*it)->get_team();
             if (team == Team::TREE || team == Team::ENEMY_TREE) GameAudio::play_at(GameAudio::Sfx::TreeBreak, (*it)->get_position());
-            auto water_drop = std::make_shared<WaterDrop>((*it)->get_position(), 5, false, false);
-            water_drops.push_back(water_drop);
+
+            if ((*it)->get_name() != "OrangeFlyer") {
+                 auto water_drop = std::make_shared<WaterDrop>((*it)->get_position(), 3, false, false);
+                water_drops.push_back(water_drop);
+            }
             it = troops.erase(it);
         } 
         else 
