@@ -78,6 +78,7 @@ std::array< double, size_t(GameAudio::Sfx::Count) > last_played = {};
 std::mt19937 rng(0x5eed);
 
 std::shared_ptr< Sound::PlayingSample > music;
+std::shared_ptr< Sound::PlayingSample > jingle_playing;
 Sound::Sample const *music_sample = nullptr;
 float music_volume = 0.0f;
 float music_level = 1.0f;
@@ -89,11 +90,17 @@ constexpr float TitleMusicVolume = 0.35f;
 constexpr float BattleMusicVolume = 0.3f;
 constexpr float JingleVolume = 0.8f;
 constexpr float MusicFade = 0.6f;
+constexpr float JingleFade = 0.08f;
 
 void fade_out_music() {
 	if (music) music->stop(MusicFade);
 	music.reset();
 	music_sample = nullptr;
+}
+
+void fade_out_jingle() {
+	if (jingle_playing) jingle_playing->stop(JingleFade);
+	jingle_playing.reset();
 }
 
 }
@@ -120,6 +127,7 @@ void GameAudio::play_at(Sfx sfx, glm::vec2 world_position) {
 
 void GameAudio::play_music(Music which) {
 	if (!MusicEnabled) return;
+	fade_out_jingle();
 	Sound::Sample const *sample = (which == Music::Title ? bank->title_music : bank->battle_music).get();
 	if (music && music_sample == sample) return;
 	fade_out_music();
@@ -144,6 +152,7 @@ void GameAudio::stop_music() {
 
 void GameAudio::play_jingle(Jingle jingle) {
 	fade_out_music();
+	fade_out_jingle();
 	if (!JinglesEnabled) return;
-	Sound::play(*(jingle == Jingle::Victory ? bank->victory : bank->defeat), JingleVolume * Settings::music_volume);
+	jingle_playing = Sound::play(*(jingle == Jingle::Victory ? bank->victory : bank->defeat), JingleVolume * Settings::music_volume);
 }

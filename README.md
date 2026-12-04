@@ -1,4 +1,4 @@
-# Blue vs Red
+# Fruit Wars
 
 **A colorful real-time strategy game where fruit take the field.**
 
@@ -29,8 +29,3 @@ Choose your moment to recruit, shape your squad, and adapt as the battle unfolds
 
 Choose **Level 1** or **Level 2** from the title screen, or select **How to Play** for a guided tutorial.
 
-## Screenshot
-
-![Blue vs Red gameplay screenshot](screenshot.png)
-
-This game was built with [NEST](NEST.md).

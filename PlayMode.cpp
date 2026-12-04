@@ -101,6 +101,26 @@ void add_foot_shadow(std::vector< ColorVertex > &verts, glm::vec2 center, glm::v
 	}
 }
 
+void add_command_ring(std::vector< ColorVertex > &verts, glm::vec2 center, float radius, float thickness, glm::u8vec4 color) {
+	constexpr int segs = 32;
+	for (int i = 0; i < segs; ++i) {
+		float a0 = float(i) / float(segs) * 6.2831853f;
+		float a1 = float(i + 1) / float(segs) * 6.2831853f;
+		glm::vec2 d0(std::cos(a0), std::sin(a0));
+		glm::vec2 d1(std::cos(a1), std::sin(a1));
+		glm::vec2 inner0 = center + d0 * (radius - thickness * 0.5f);
+		glm::vec2 inner1 = center + d1 * (radius - thickness * 0.5f);
+		glm::vec2 outer0 = center + d0 * (radius + thickness * 0.5f);
+		glm::vec2 outer1 = center + d1 * (radius + thickness * 0.5f);
+		verts.push_back({glm::vec3(inner0, 0.0f), color});
+		verts.push_back({glm::vec3(outer0, 0.0f), color});
+		verts.push_back({glm::vec3(outer1, 0.0f), color});
+		verts.push_back({glm::vec3(inner0, 0.0f), color});
+		verts.push_back({glm::vec3(outer1, 0.0f), color});
+		verts.push_back({glm::vec3(inner1, 0.0f), color});
+	}
+}
+
 }
 
 PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
@@ -163,6 +183,7 @@ PlayMode::~PlayMode() {
 	for (auto &anim : characters_) {
 		release(anim.walk);
 		release(anim.attack);
+		release(anim.carry);
 	}
 	for (auto &root : roots) {
 		if (root.tex != 0) glDeleteTextures(1, &root.tex);
@@ -492,6 +513,9 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 					troop->give_order(order);
 				}
 			}
+			command_feedback_position_ = target ? target->get_position() : click;
+			command_feedback_type_ = order.type;
+			command_feedback_timer_ = 0.75f;
 			GameAudio::play(GameAudio::Sfx::Order);
 		}
 		return true;
@@ -580,6 +604,7 @@ void PlayMode::update(float elapsed) {
 	// The clock follows the battle, so 2x speed advances it twice as fast.
 	float battle_elapsed = elapsed * Settings::game_speed;
 	played_seconds_ += battle_elapsed;
+	command_feedback_timer_ = std::max(0.0f, command_feedback_timer_ - battle_elapsed);
 
 	time_ += battle_elapsed;
 
@@ -634,7 +659,7 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 		CharacterAnim const *anim = find_anim(selected_troop_name(selected_troop), Team::BLUE);
 		if (anim != nullptr && anim->walk.ready()) {
 		glm::vec2 ghost_half = anim->walk.half;
-		glm::vec2 ghost_at = anim->sprite_center(glm::vec2(World::get_world()->map.cell_center(hover_col, hover_row)), false, false);
+		glm::vec2 ghost_at = anim->sprite_center(glm::vec2(World::get_world()->map.cell_center(hover_col, hover_row)), 1, false);
 		glm::vec2 ghost_shadow = ghost_at;
 		if (selected_troop == TroopType::ORANGE_FLYER) ghost_at.y += flight_altitude;
 		GLuint ghost_tex = anim->walk.frames[0];
@@ -786,6 +811,20 @@ bool PlayMode::pointer_on_slot(){
 		}
 	}
 	return false;
+}
+
+int PlayMode::hovered_bar_slot() const {
+	if (window_size.x == 0 || window_size.y == 0) return -1;
+	BarPlaces slot = bar_places(window_size, bar_frac_, drop_icon_aspect());
+	int index = 0;
+	for (auto const &anim : characters_) {
+		if (!anim.show_in_bar) continue;
+		float x = bar_slot_x(slot, index);
+		if (mouse.x >= x && mouse.x <= x + slot.side
+			&& mouse.y >= slot.slot_y && mouse.y <= slot.slot_y + slot.side) return index;
+		++index;
+	}
+	return -1;
 }
 
 bool PlayMode::mouse_to_world(glm::vec3 &hit) const {
@@ -1211,12 +1250,15 @@ void PlayMode::draw_practice_banner() {
 		float glyph_px = (height * 0.5f * float(window_size.y)) / float(ui_font->pixel_height);
 		return advance * glyph_px * (2.0f / float(window_size.x));
 	};
-	float prompt_h = 0.05f;
+	float prompt_h = 0.07f;
+	float pad_x = 0.045f;
+	float pad_y = 0.02f;
+	float line_gap = aside ? 0.014f : 0.0f;
+	float max_text_w = 2.0f * (0.86f - pad_x);
+	float widest_text = std::max(text_width(prompt, prompt_h), aside ? text_width(aside, prompt_h) : 0.0f);
+	if (widest_text > max_text_w) prompt_h *= max_text_w / widest_text;
 	float prompt_w = text_width(prompt, prompt_h);
 	float aside_w = aside ? text_width(aside, prompt_h) : 0.0f;
-	float pad_x = 0.045f;
-	float pad_y = 0.016f;
-	float line_gap = aside ? 0.012f : 0.0f;
 	float block_h = prompt_h + (aside ? prompt_h + line_gap : 0.0f);
 	float prompt_cy = 0.90f;
 	float half_w = std::min(0.5f * std::max(prompt_w, aside_w) + pad_x, 0.86f);
@@ -1468,7 +1510,7 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 	anim.troop_name = desc.troop_name;
 	anim.team = desc.team;
 	anim.art_faces_left = desc.art_faces_left;
-	anim.show_in_bar = desc.show_in_bar;
+	anim.show_in_bar = desc.show_in_bar && desc.team == Team::BLUE;
 	anim.fit_bar_icon = desc.fit_bar_icon;
 
 	anim.walk.frames.assign((size_t)desc.walk_frames, 0);
@@ -1476,6 +1518,10 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 	if (desc.attack_prefix != nullptr && desc.attack_prefix[0] != '\0' && desc.attack_frames > 0) {
 		anim.attack.frames.assign((size_t)desc.attack_frames, 0);
 		load_frames(desc.attack_prefix, desc.attack_frames, anim.attack.frames.data(), anim.attack.uv_min, anim.attack.uv_max, anim.attack.half, anim.attack.offset, scale);
+	}
+	if (desc.carry_prefix != nullptr && desc.carry_prefix[0] != '\0' && desc.walk_frames > 0) {
+		anim.carry.frames.assign((size_t)desc.walk_frames, 0);
+		load_frames(desc.carry_prefix, desc.walk_frames, anim.carry.frames.data(), anim.carry.uv_min, anim.carry.uv_max, anim.carry.half, anim.carry.offset, scale);
 	}
 	if (desc.center_bar_icon && desc.walk_frames > 0) {
 		// Alpha-weighted middle of the first walk frame, measured across the walk crop.
@@ -1503,6 +1549,7 @@ void PlayMode::load_character(CharacterAnimDesc const &desc) {
 	constexpr float place_lift = 0.45f;
 	anim.walk.offset.y += place_lift;
 	if (anim.attack.ready()) anim.attack.offset.y += place_lift;
+	if (anim.carry.ready()) anim.carry.offset.y += place_lift;
 	characters_.push_back(std::move(anim));
 }
 
@@ -1517,10 +1564,13 @@ void PlayMode::load_troop_sprite() {
 		{"CherryBrawler", Team::BLUE, "BlueTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "BlueTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, true, false, false},
 		{"CherryBrawler", Team::RED, "RedTeam/Cherry/Walk/CherryBrawler_Walk-", 11, "RedTeam/Cherry/Attack/CherryBrawler_Attack-", 11, false, false, false, false},
 		{"BananaRanged", Team::BLUE, "BlueTeam/Banana/Walk/BananaRanged_Walk-", 11, "BlueTeam/Banana/Attack/BananaRanged_Attack-", 16, false, true, true, false},
-		{"BananaRanged", Team::RED, "RedTeam/Banana/Walk/BananaRanged_Walk-", 11, nullptr, 0, false, false, true, false},
-		{"PineappleHealer", Team::BLUE, "BlueTeam/Pineapple/Walk/PineappleHealer_Walk-", 1, "BlueTeam/Pineapple/Attack/PineappleHealer_Attack-", 1, false, true, true, false},
-		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlyer_Walk-", 1, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 1, false, true, true, true},
-		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 1, "BlueTeam/Blueberry/Attack/BlueberryCollector_Attack-", 1, false, true, true, false},
+		{"BananaRanged", Team::RED, "RedTeam/Banana/Walk/BananaRanged_Walk-", 11, "RedTeam/Banana/Attack/RBananaRanged_Attack-", 16, false, false, true, false},
+		{"PineappleHealer", Team::BLUE, "BlueTeam/Pineapple/Walk/PineappleHealer_Walk-", 10, "BlueTeam/Pineapple/Attack/PineappleHealer_Heal-", 14, false, true, true, false},
+		{"PineappleHealer", Team::RED, "RedTeam/Pineapple/Walk/PineappleHealer_Walk-", 10, "RedTeam/Pineapple/Attack/PineappleHealer_Heal-", 14, false, true, true, false},
+		{"OrangeFlyer", Team::BLUE, "BlueTeam/Orange/Walk/OrangeFlying_Walk-", 5, "BlueTeam/Orange/Attack/OrangeFlyer_Attack-", 13, false, true, true, true},
+		{"OrangeFlyer", Team::RED, "RedTeam/Orange/Walk/OrangeFlying_Walk-", 5, "RedTeam/Orange/Attack/OrangeFlyer_Attack-", 13, false, true, true, true},
+		{"BlueberryCollector", Team::BLUE, "BlueTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "BlueTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false, "BlueTeam/Blueberry/Walk-Collected/BlueberryCollector_Walk-"},
+		{"BlueberryCollector", Team::RED, "RedTeam/Blueberry/Walk/BlueberryCollector_Walk-", 9, "RedTeam/Blueberry/Collect/BlueberryCollector_Collect-", 8, false, true, true, false, "RedTeam/Blueberry/Walk-Collected/BlueberryCollector_Walk-"}
 	};
 	for (auto const &desc : roster) load_character(desc);
 	load_sprite_png("Projectiles/banana_projectile.png", projectile_tex_, projectile_uv_min_, projectile_uv_max_, projectile_half_, 0.2f);
@@ -1574,10 +1624,9 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		float y = troop->get_position().y;
 		CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
 		if (anim == nullptr) return y;
-		bool attacking = anim->attacking_pose(troop->get_pose());
-		AnimClip const &clip = anim->clip_for(attacking);
+		AnimClip const &clip = anim->clip_for(troop->get_pose());
 		if (!clip.ready()) return y;
-		glm::vec2 center = anim->sprite_center(troop->get_position(), attacking, troop->faces_left());
+		glm::vec2 center = anim->sprite_center(troop->get_position(), troop->get_pose(), troop->faces_left());
 		float feet = center.y - clip.half.y;
 		if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) feet += flight_altitude + drop_lift(troop);
 		return feet;
@@ -1616,10 +1665,9 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 			Troop *troop = layer.troop;
 			CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
 			if (anim == nullptr || !anim->walk.ready()) continue;
-			bool attacking = anim->attacking_pose(troop->get_pose());
-			AnimClip const &clip = anim->clip_for(attacking);
+			AnimClip const &clip = anim->clip_for(troop->get_pose());
 			glm::vec2 half = clip.half;
-			glm::vec2 center = anim->sprite_center(troop->get_position(), attacking, troop->faces_left());
+			glm::vec2 center = anim->sprite_center(troop->get_position(), troop->get_pose(), troop->faces_left());
 
 			glm::u8vec3 color;
 			if (attack_targets.contains(troop))
@@ -1637,6 +1685,14 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		}
 		for (auto target : move_targets) {
 			add_foot_shadow(shadows, glm::vec2(target.first, target.second), glm::vec2(0.0f), glm::u8vec3(255, 0, 0));
+		}
+		if (command_feedback_timer_ > 0.0f && command_feedback_type_ != OrderType::None) {
+			float progress = 1.0f - command_feedback_timer_ / 0.75f;
+			uint8_t alpha = uint8_t(std::lround(220.0f * (1.0f - progress)));
+			glm::u8vec4 color = command_feedback_type_ == OrderType::Attack
+				? glm::u8vec4(255, 112, 52, alpha)
+				: glm::u8vec4(92, 206, 255, alpha);
+			add_command_ring(shadows, command_feedback_position_, 0.35f + 0.45f * progress, 0.10f, color);
 		}
 
 		if (!shadows.empty()) {
@@ -1695,7 +1751,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
 		if (anim == nullptr) continue;
 		bool attacking = anim->attacking_pose(troop->get_pose());
-		AnimClip const &clip = anim->clip_for(attacking);
+		AnimClip const &clip = anim->clip_for(troop->get_pose());
 		if (!clip.ready()) continue;
 		float anim_time = attacking ? troop->get_attack_time() : troop->get_walk_time();
 		if (attacking && troop->get_attack_rate() > 1e-4f
@@ -1704,7 +1760,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 		int frame = anim_frame(anim_time, clip.count());
 		if (clip.frames[(size_t)frame] == 0) continue;
 		bool face_left = troop->faces_left();
-		glm::vec2 c = anim->sprite_center(troop->get_position(), attacking, face_left);
+		glm::vec2 c = anim->sprite_center(troop->get_position(), troop->get_pose(), face_left);
 		bool flying = troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying;
 		float grow = 1.0f;
 		if (troop->is_sprouting()) {
@@ -1828,12 +1884,11 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 			if (max_hp <= 0 || hp >= max_hp) continue;
 			float filled = std::clamp(float(hp) / float(max_hp), 0.0f, 1.0f);
 			CharacterAnim const *anim = find_anim(troop->get_name(), troop->get_team());
-			bool attacking = anim != nullptr && anim->attacking_pose(troop->get_pose());
 			glm::vec2 half = glm::vec2(0.7f);
 			glm::vec2 c = troop->get_position();
 			if (anim != nullptr && anim->walk.ready()) {
-				half = anim->clip_for(attacking).half;
-				c = anim->sprite_center(c, attacking, troop->faces_left());
+				half = anim->clip_for(troop->get_pose()).half;
+				c = anim->sprite_center(c, troop->get_pose(), troop->faces_left());
 				if (troop->get_data_asset() != nullptr && troop->get_data_asset()->is_flying) c.y += flight_altitude;
 			} else if (team == Team::TREE || team == Team::ENEMY_TREE) {
 				half = glm::vec2(1.6f);
@@ -1918,17 +1973,15 @@ void PlayMode::draw_troop_description() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
 
 	TroopDataAsset const *asset = nullptr;
-	BarPlaces slot = bar_places(window_size, bar_frac_, drop_icon_aspect());
+	int hovered = hovered_bar_slot();
 	int index = 0;
 	for (auto const &anim : characters_) {
 		if (!anim.show_in_bar) continue;
-		float x = bar_slot_x(slot, index);
-		++index;
-		if (mouse.x >= x && mouse.x <= x + slot.side
-			&& mouse.y >= slot.slot_y && mouse.y <= slot.slot_y + slot.side) {
+		if (index == hovered) {
 			asset = asset_for(anim.troop_name);
 			break;
 		}
+		++index;
 	}
 	if (asset == nullptr || (asset->label.empty() && asset->description.empty())) return;
 
@@ -1942,6 +1995,9 @@ void PlayMode::draw_troop_description() {
 		second = first.substr(split + 1);
 		first = first.substr(0, split);
 	}
+	int resources = World::get_world()->get_player_resources();
+	bool affordable = resources >= asset->resource_cost;
+	std::string status = affordable ? "Ready to deploy" : "Need " + std::to_string(asset->resource_cost - resources) + " more water.";
 
 	float title_px = float(window_size.y) * 0.034f;
 	float body_px = float(window_size.y) * 0.026f;
@@ -1953,10 +2009,10 @@ void PlayMode::draw_troop_description() {
 		ui_font->layout(text, &advance);
 		return advance * (line_px / float(ui_font->pixel_height));
 	};
-	float card_w = std::max(text_px(title, title_px), std::max(text_px(first, body_px), text_px(second, body_px))) + pad * 2.0f;
+	float card_w = std::max(text_px(title, title_px), std::max({text_px(first, body_px), text_px(second, body_px), text_px(status, body_px)})) + pad * 2.0f;
 	float card_h = pad + title_px + gap + body_px;
 	if (!second.empty()) card_h += gap + body_px;
-	card_h += pad;
+	card_h += gap + body_px + pad;
 
 	float px_w = 2.0f / float(window_size.x);
 	float px_h = 2.0f / float(window_size.y);
@@ -2016,7 +2072,14 @@ void PlayMode::draw_troop_description() {
 		draw_line(title, y, title_px, glm::u8vec4(176, 48, 40, 255));
 		y += title_px + gap;
 		draw_line(first, y, body_px, glm::u8vec4(27, 16, 18, 255));
-		if (!second.empty()) draw_line(second, y + body_px + gap, body_px, glm::u8vec4(27, 16, 18, 255));
+		y += body_px;
+		if (!second.empty()) {
+			y += gap;
+			draw_line(second, y, body_px, glm::u8vec4(27, 16, 18, 255));
+			y += body_px;
+		}
+		y += gap;
+		draw_line(status, y, body_px, affordable ? glm::u8vec4(50, 112, 62, 255) : glm::u8vec4(180, 52, 40, 255));
 	}
 	glDisable(GL_BLEND);
 }
@@ -2112,7 +2175,6 @@ void PlayMode::draw_match_clock() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
 
 	std::string text = match_clock_text(played_seconds_);
-
 	float text_px = float(window_size.y) * 0.04f;
 	float advance = 0.0f;
 	ui_font->layout(text, &advance);
@@ -2445,21 +2507,24 @@ void PlayMode::draw_bar() {
 	auto ndc_h = [&](float px) { return px / float(window_size.y) * 2.0f; };
 	int resources = World::get_world()->get_player_resources();
 	float rad_px = side * 0.18f;
+	int hovered_index = hovered_bar_slot();
 	std::vector< ColorVertex > wells;
 	int slot_index = 0;
 	for (auto const &anim : characters_) {
 		if (!anim.show_in_bar) continue;
 		float slot_x = bar_slot_x(place, slot_index);
+		bool hovered = slot_index == hovered_index;
 		++slot_index;
 		TroopDataAsset const *asset = asset_for(anim.troop_name);
 		bool selected = troop_type_from_name(anim.troop_name) == selected_troop;
 		bool affordable = asset == nullptr || resources >= asset->resource_cost;
-		float outline = side * (selected ? 0.07f : 0.04f);
+		float outline = side * (selected ? 0.07f : hovered ? 0.065f : 0.04f);
 		glm::vec2 inner_min(ndc_x(slot_x), ndc_y(place.slot_y + side));
 		glm::vec2 inner_max(ndc_x(slot_x + side), ndc_y(place.slot_y));
 		glm::vec2 outer_min(ndc_x(slot_x - outline), ndc_y(place.slot_y + side + outline));
 		glm::vec2 outer_max(ndc_x(slot_x + side + outline), ndc_y(place.slot_y - outline));
-		glm::u8vec4 edge = selected ? glm::u8vec4(255, 210, 70, 255) : glm::u8vec4(27, 16, 18, 255);
+		glm::u8vec4 edge = selected ? glm::u8vec4(255, 210, 70, 255)
+			: hovered ? glm::u8vec4(255, 236, 196, 255) : glm::u8vec4(27, 16, 18, 255);
 		glm::u8vec4 fill = affordable ? glm::u8vec4(62, 38, 24, 255) : glm::u8vec4(38, 26, 20, 255);
 		add_round_rect(wells, outer_min, outer_max, ndc_w(rad_px + outline), ndc_h(rad_px + outline), edge);
 		add_round_rect(wells, inner_min, inner_max, ndc_w(rad_px), ndc_h(rad_px), fill);

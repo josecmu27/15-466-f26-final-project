@@ -96,15 +96,25 @@ void Flyer::attack()
     target->take_damage(data->attack_damage);
 
     FlyerDataAsset* flyer_data = get_data_asset();
-    
+
+    // The splash lands where the target was hit: the target's feet, or the near face of a tree.
+    glm::vec2 impact = target->get_position();
+    if (is_tree(target->get_team())) {
+        glm::vec2 mn, mx;
+        tree_rect(target->get_team(), mn, mx);
+        impact = glm::clamp(position, mn, mx);
+    }
+
     for (auto const& troop : World::get_world()->troops){
         if (!troop || troop->is_dead()) continue;
-        
+        // The target already took the direct hit above.
+        if (troop == target) continue;
+
         // check if friendly troop
-        if (troop->get_team() == team || (team == Team::BLUE && troop->get_team() == Team::TREE) || 
+        if (troop->get_team() == team || (team == Team::BLUE && troop->get_team() == Team::TREE) ||
             (team == Team::RED && troop->get_team() == Team::ENEMY_TREE)) continue;
 
-        if (glm::distance(position, troop->get_position()) <= flyer_data->splash_radius){
+        if (glm::distance(impact, troop->get_position()) <= flyer_data->splash_radius){
             troop->take_damage(flyer_data->attack_damage);
         }
     }
