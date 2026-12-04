@@ -61,6 +61,7 @@ struct PlayMode : Mode {
 	static constexpr float roots_px_per_unit = 81.0f;
 	float upgrade_t = 0.0f;
 	int upgrade_hover = -1;
+	float base_heal_timer = 0.0f;
 	static constexpr float upgrade_button_size = 1.75f;
 	static constexpr float upgrade_troop_size = 2.9f;
 	void load_roots();

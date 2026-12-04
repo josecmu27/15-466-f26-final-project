@@ -58,7 +58,8 @@ struct Map {
 
 	bool near_base(int col, int row, bool is_enemy, float range) const;
 
-	float place_range = 6.0f;
+	float place_range = 5.0f;
+	float place_range_upgrade = 2.0f;
 
 	void draw_bases(glm::mat4 const &clip) const;
 

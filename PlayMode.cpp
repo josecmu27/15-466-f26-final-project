@@ -130,7 +130,7 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	tree_ = tree;
 
 	glm::vec2 enemy_at = 0.5f * (World::get_world()->map.enemy_base_min() + World::get_world()->map.enemy_base_max());
-	auto enemy_tree = std::make_shared<Ranged>(enemy_at, &player_data.tree, Team::ENEMY_TREE);
+	auto enemy_tree = std::make_shared<Ranged>(enemy_at, &director_data.tree, Team::ENEMY_TREE);
 	World::get_world()->troops.emplace_back(enemy_tree);
 	enemy_tree_ = enemy_tree;
 
@@ -148,6 +148,7 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	World::get_world()->add_director_resources(10);
 	World::get_world()->add_player_seeds(10);
 	World::get_world()->add_director_seeds(10);
+	World::get_world()->map.place_range = 5.0f;
 
 	spawn_director = std::make_unique<SpawnDirector>(director_data, 15466, level_2 ? 300.0f : 200.0f);
 }
@@ -368,9 +369,31 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 			} else {
 				ready = true;
 			}
-			if (ready) {
+			if (ready && World::get_world()->get_player_seeds() >= 1) {
+				World::get_world()->subtract_player_seeds(1);
 				roots[i].unlocked = true;
 				GameAudio::play(GameAudio::Sfx::UiConfirm);
+				TroopDataAsset *troop = nullptr;
+				switch (name[0]) {
+					case 'b': troop = &player_data.cherry; break;
+					case 'd': troop = &player_data.banana; break;
+					case 'e': troop = &player_data.pineapple; break;
+					case 'f': troop = &player_data.orange; break;
+					case 'g': troop = &player_data.blueberry; break;
+				}
+				if (troop) {
+					if (name[1] == '1') {
+						if (name[0] == 'g') player_data.blueberry.pickup_radius *= troop->pickup_upgrade;
+						else troop->attack_damage *= troop->damage_upgrade;
+					}
+					if (name[1] == '2') troop->movement_speed *= troop->speed_upgrade;
+					if (name[1] == '3') troop->max_health *= troop->health_upgrade;
+				}
+				if (name[0] == 'c') {
+					Map &map = World::get_world()->map;
+					map.place_range += map.place_range_upgrade;
+				}
+				if (name[0] == 'h') player_data.tree.base_heal += player_data.tree.base_heal_upgrade;
 			}
 		}
 		return true;
@@ -562,6 +585,15 @@ void PlayMode::update(float elapsed) {
 
 	World::get_world()->update(battle_elapsed);
 	spawn_director->update(battle_elapsed);
+
+	base_heal_timer += battle_elapsed;
+	if (base_heal_timer >= 1.0f) {
+		base_heal_timer -= 1.0f;
+		auto tree = tree_.lock();
+		if (tree && !tree->is_dead()) tree->heal(tree->get_data_asset()->base_heal);
+		auto enemy_tree = enemy_tree_.lock();
+		if (enemy_tree && !enemy_tree->is_dead()) enemy_tree->heal(enemy_tree->get_data_asset()->base_heal);
+	}
 
 	if (enemy_tree_.expired()) {
 		won_ = true;

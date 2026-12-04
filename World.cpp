@@ -14,8 +14,8 @@ void World::clear()
     water_drops.clear();
     player_resources = 0;
     director_resources = 0;
-    player_seeds = 0;
-    director_seeds = 0;
+    player_seeds = 2;
+    director_seeds = 2;
     max_resources = 10;
     max_seeds = 10;
     match_time_remaining = match_time_duration;
