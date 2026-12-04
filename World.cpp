@@ -1,5 +1,9 @@
 #include "World.hpp"
 #include "GameAudio.hpp"
+#include <random>
+
+static std::mt19937 rnd{std::random_device{}()};
+static std::uniform_real_distribution<float> roll0to1(0.0f, 1.0f);
 
 World* World::instance = nullptr;
 
@@ -10,7 +14,10 @@ void World::clear()
     water_drops.clear();
     player_resources = 0;
     director_resources = 0;
+    player_seeds = 0;
+    director_seeds = 0;
     max_resources = 10;
+    max_seeds = 10;
     match_time_remaining = match_time_duration;
     regeneration_timer = 1.0f;
 }
@@ -117,8 +124,14 @@ void World::cleanup_defeated_troops()
         {
             Team team = (*it)->get_team();
             if (team == Team::TREE || team == Team::ENEMY_TREE) GameAudio::play_at(GameAudio::Sfx::TreeBreak, (*it)->get_position());
-            auto water_drop = std::make_shared<WaterDrop>((*it)->get_position(), 5, false, false);
-            water_drops.push_back(water_drop);
+
+            float roll = roll0to1(rnd);
+            if (roll < 0.30f) {
+                water_drops.push_back(std::make_shared<WaterDrop>((*it)->get_position(), 5, false, false, false));
+            } else if (roll < 0.35f) {
+                water_drops.push_back(std::make_shared<WaterDrop>((*it)->get_position(), 1, false, false, true));
+            }
+
             it = troops.erase(it);
         } 
         else 
@@ -159,4 +172,8 @@ void World::cleanup_collected_resources()
 void World::add_resources(Team team, int amount) {
     if (team == Team::BLUE) add_player_resources(amount);
     if (team == Team::RED) add_director_resources(amount);
+}
+void World::add_seeds(Team team, int amount) {
+    if (team == Team::BLUE) add_player_seeds(amount);
+    if (team == Team::RED) add_director_seeds(amount);
 }

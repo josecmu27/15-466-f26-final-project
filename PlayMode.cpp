@@ -146,6 +146,8 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	// set initial resources amount
 	World::get_world()->add_player_resources(10);
 	World::get_world()->add_director_resources(10);
+	World::get_world()->add_player_seeds(10);
+	World::get_world()->add_director_seeds(10);
 
 	spawn_director = std::make_unique<SpawnDirector>(director_data, 15466, level_2 ? 300.0f : 200.0f);
 }
@@ -172,6 +174,8 @@ PlayMode::~PlayMode() {
 
 	if (water_tex_ != 0) glDeleteTextures(1, &water_tex_);
 	water_tex_ = 0;
+	if (seed_tex_ != 0) glDeleteTextures(1, &seed_tex_);
+	seed_tex_ = 0;
 
 	if (troop_vao_ != 0) glDeleteVertexArrays(1, &troop_vao_);
 	if (troop_vbo_ != 0) glDeleteBuffers(1, &troop_vbo_);
@@ -690,6 +694,8 @@ struct BarPlaces {
 	float side = 0.0f;
 	float coin_cx = 0.0f;
 	float coin_cy = 0.0f;
+	float seed_cx = 0.0f;
+	float seed_text_left = 0.0f;
 	float icon_w = 0.0f;
 	float icon_h = 0.0f;
 	float text_left = 0.0f;
@@ -709,6 +715,10 @@ BarPlaces bar_places(glm::uvec2 window, float bar_frac, float icon_aspect) {
 	p.coin_cx = pad + p.icon_w * 0.5f;
 	p.coin_cy = map_h + bar_h * 0.5f;
 	p.text_left = p.coin_cx + p.icon_w * 0.5f + gap;
+	float seed_text_w = 2.0f * p.text_h;
+	float seed_left = float(window.x) - pad - (p.icon_w + gap + seed_text_w);
+	p.seed_cx = seed_left + p.icon_w * 0.5f;
+	p.seed_text_left = p.seed_cx + p.icon_w * 0.5f + gap;
 	constexpr float resource_digits = 3.0f;
 	float text_w = resource_digits * p.text_h;
 
@@ -1483,6 +1493,7 @@ void PlayMode::load_troop_sprite() {
 	for (auto const &desc : roster) load_character(desc);
 	load_sprite_png("Projectiles/banana_projectile.png", projectile_tex_, projectile_uv_min_, projectile_uv_max_, projectile_half_, 0.2f);
 	load_sprite_png("Resources/water_drop.png", water_tex_, water_uv_min_, water_uv_max_, water_half_, 0.4f);
+	load_sprite_png("Resources/seed.png", seed_tex_, seed_uv_min_, seed_uv_max_, seed_half_, 0.4f);
 
 	glGenBuffers(1, &troop_vbo_);
 	glGenVertexArrays(1, &troop_vao_);
@@ -1705,6 +1716,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 	if (water_tex_ != 0) {
 		for (auto const &drop : World::get_world()->water_drops) {
 			if (!drop) continue;
+			if (drop->is_seed) continue;
 			glm::vec2 c = drop->position + glm::vec2(0.0f, 0.45f);
 			float y = c.y - water_half_.y;
 			if (drop->being_carried) {
@@ -1718,6 +1730,25 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 				}
 			}
 			push_quad(y, water_tex_, c - water_half_, c + water_half_, water_uv_min_.x, water_uv_max_.x, water_uv_min_.y, water_uv_max_.y, white);
+		}
+	}
+	if (seed_tex_ != 0) {
+		for (auto const &drop : World::get_world()->water_drops) {
+			if (!drop) continue;
+			if (!drop->is_seed) continue;
+			glm::vec2 c = drop->position + glm::vec2(0.0f, 0.45f);
+			float y = c.y - seed_half_.y;
+			if (drop->being_carried) {
+				for (auto const &troop : World::get_world()->troops) {
+					Collector *collector = dynamic_cast<Collector *>(troop.get());
+					if (collector == nullptr) continue;
+					auto held = collector->carried_drop();
+					if (held.get() != drop.get()) continue;
+					y = foot_y(troop.get());
+					break;
+				}
+			}
+			push_quad(y, seed_tex_, c - seed_half_, c + seed_half_, seed_uv_min_.x, seed_uv_max_.x, seed_uv_min_.y, seed_uv_max_.y, white);
 		}
 	}
 	std::stable_sort(quads.begin(), quads.end(), [](SpriteQuad const &a, SpriteQuad const &b) {
@@ -2532,10 +2563,17 @@ void PlayMode::draw_bar() {
 			glDisable(GL_SCISSOR_TEST);
 		}
 	}
+	if (seed_tex_ != 0) {
+		glm::vec2 seed_center(ndc_x(place.seed_cx), coin_cy);
+		glm::vec2 seed_half(ndc_w(place.icon_w * 0.5f), ndc_h(place.icon_h * 0.5f));
+		draw_sprite(glm::mat4(1.0f), seed_center, seed_half, glm::u8vec4(255, 255, 255, 255), seed_tex_, seed_uv_min_, seed_uv_max_);
+	}
 
 	std::string label = std::to_string(World::get_world()->get_player_resources());
+	std::string seed_label = std::to_string(World::get_world()->get_player_seeds());
 	float text_h = ndc_h(place.text_h);
 	glm::vec3 anchor(ndc_x(place.text_left), coin_cy - kFontCapCenter * text_h, 0.0f);
+	glm::vec3 seed_anchor(ndc_x(place.seed_text_left), coin_cy - kFontCapCenter * text_h, 0.0f);
 	glm::u8vec4 ink(255, 236, 196, 255);
 	float scale_x = ndc_w(place.text_h) / float(ui_font->pixel_height);
 	float scale_y = text_h / float(ui_font->pixel_height);
@@ -2544,6 +2582,7 @@ void PlayMode::draw_bar() {
 	{
 		TextRenderer renderer(glm::mat4(1.0f));
 		renderer.draw_text(*ui_font, label, anchor, glm::vec3(scale_x, 0.0f, 0.0f), glm::vec3(0.0f, scale_y, 0.0f), ink);
+		renderer.draw_text(*ui_font, seed_label, seed_anchor, glm::vec3(scale_x, 0.0f, 0.0f), glm::vec3(0.0f, scale_y, 0.0f), ink);
 	}
 	glDisable(GL_BLEND);
 

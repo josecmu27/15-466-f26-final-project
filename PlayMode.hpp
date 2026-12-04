@@ -130,6 +130,10 @@ struct PlayMode : Mode {
 	glm::vec2 water_uv_max_ = glm::vec2(1.0f);
 	glm::vec2 water_half_ = glm::vec2(0.2f);
 
+	GLuint seed_tex_ = 0;
+	glm::vec2 seed_uv_min_ = glm::vec2(0.0f);
+	glm::vec2 seed_uv_max_ = glm::vec2(1.0f);
+	glm::vec2 seed_half_ = glm::vec2(0.2f);
 
 	static constexpr float bar_frac_ = 0.16f;
 	static constexpr int cherry_cost_ = 2;

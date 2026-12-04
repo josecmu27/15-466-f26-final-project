@@ -42,7 +42,10 @@ void Collector::update(float elapsed)
         glm::vec2 deposit_position = friendly_tree_edge(position, team);
 		
         if (glm::distance(position, deposit_position) <= collector_data->deposit_radius) {
-			world->add_resources(team, drop->value);
+			if (drop->is_seed)
+				world->add_seeds(team, drop->value);
+			else
+				world->add_resources(team, drop->value);
             drop->being_carried = false;
             drop->collected = true;
 			carried_water_drop.reset();
