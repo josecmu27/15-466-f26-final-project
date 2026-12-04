@@ -24,15 +24,16 @@ using namespace UiDraw;
 namespace {
 
 // Menu buttons stack down the bottom-left corner (all the same size), clear of the title art.
-constexpr float kLevel1Y = -0.32f;
-constexpr float kLevel2Y = -0.47f;
-constexpr float kHowY = -0.62f;
-constexpr float kSettingsY = -0.77f;
-constexpr float kQuitY = -0.92f;
+constexpr float kLevel1Y = -0.24f;
+constexpr float kLevel2Y = -0.39f;
+constexpr float kHowY = -0.54f;
+constexpr float kSettingsY = -0.69f;
+constexpr float kQuitY = -0.84f;
 const glm::vec2 kBackCenter(0.0f, -0.72f);
-const glm::vec2 kButtonHalf(0.40f, 0.062f);
-// The column keeps the same gap from the left edge as CREDITS keeps from the right edge.
-glm::vec2 menu_center(float aspect, float y) { return glm::vec2(-aspect + 0.06f + kButtonHalf.x, y); }
+const glm::vec2 kButtonHalf(0.30f, 0.062f);
+// Gap between the left edge of the window and the menu column.
+constexpr float kMenuLeftGap = 0.83f;
+glm::vec2 menu_center(float aspect, float y) { return glm::vec2(-aspect + kMenuLeftGap + kButtonHalf.x, y); }
 // Every button on this screen uses the same label size.
 constexpr float kLabelH = 0.068f;
 // CREDITS sits alone in the bottom-right corner; same height as the menu buttons so its label fits.
