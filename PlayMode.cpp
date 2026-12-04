@@ -413,10 +413,10 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 				if (troop) {
 					if (name[1] == '1') {
 						if (name[0] == 'g') player_data.blueberry.pickup_radius *= troop->pickup_upgrade;
-						else troop->attack_damage *= troop->damage_upgrade;
+						else troop->attack_damage = int(troop->attack_damage * troop->damage_upgrade);
 					}
 					if (name[1] == '2') troop->movement_speed *= troop->speed_upgrade;
-					if (name[1] == '3') troop->max_health *= troop->health_upgrade;
+					if (name[1] == '3') troop->max_health = int(troop->max_health * troop->health_upgrade);
 				}
 				if (name[0] == 'c') {
 					Map &map = World::get_world()->map;
@@ -565,7 +565,7 @@ void PlayMode::update(float elapsed) {
 	float upgrade_d = paused_ ? 1.0f : -1.0f;
 	upgrade_t = std::clamp(upgrade_t + elapsed * 3.0f * upgrade_d, 0.0f, 1.0f);
 
-	int hover = -1;
+	int u_hover = -1;
 	glm::vec3 hit;
 	if (paused_ && upgrade_t >= 1.0f && mouse_to_world(hit)) {
 		glm::vec2 tree = World::get_world()->map.base_center(false);
@@ -573,11 +573,11 @@ void PlayMode::update(float elapsed) {
 		glm::vec2 img_bl(tree.x - 1920.0f / roots_px_per_unit, tree_top - 1620.0f / roots_px_per_unit);
 		for (size_t i = 0; i < roots.size(); i++) {
 			if (roots[i].has_button) {
-				if (glm::distance(glm::vec2(hit), img_bl + roots[i].button_px) <= roots[i].icon_half.y) hover = int(i);
+				if (glm::distance(glm::vec2(hit), img_bl + roots[i].button_px) <= roots[i].icon_half.y) u_hover = int(i);
 			}
 		}
-		upgrade_hover = hover;
 	}
+	upgrade_hover = u_hover;
 
 	if (settings_.is_open()) return;
 
