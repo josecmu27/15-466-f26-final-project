@@ -2142,7 +2142,7 @@ void PlayMode::draw_unit_stats() {
 	float pad_y = text_px * 0.22f;
 	std::vector< ColorVertex > chips_mesh;
 	glm::vec3 anchors[std::size(chips)];
-	for (int i = 0; i < std::size(chips); ++i) {
+	for (size_t i = 0; i < std::size(chips); ++i) {
 		float advance = 0.0f;
 		ui_font->layout(chips[i].text, &advance);
 		float text_w = advance * scale;
@@ -2174,7 +2174,7 @@ void PlayMode::draw_unit_stats() {
 		TextRenderer renderer(glm::mat4(1.0f));
 		glm::vec3 x_axis(scale * px_w, 0.0f, 0.0f);
 		glm::vec3 y_axis(0.0f, scale * px_h, 0.0f);
-		for (int i = 0; i < std::size(chips); i++) {
+		for (size_t i = 0; i < std::size(chips); i++) {
 			renderer.draw_text(*ui_font, chips[i].text, anchors[i], x_axis, y_axis, chips[i].text_color);
 		}
 	}
