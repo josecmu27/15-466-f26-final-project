@@ -166,8 +166,8 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	// set initial resources amount
 	World::get_world()->add_player_resources(10);
 	World::get_world()->add_director_resources(10);
-	World::get_world()->add_player_seeds(10);
-	World::get_world()->add_director_seeds(10);
+	World::get_world()->add_player_seeds(2);
+	World::get_world()->add_director_seeds(2);
 	World::get_world()->map.place_range = 5.0f;
 
 	spawn_director = std::make_unique<SpawnDirector>(director_data, 15466, level_2 ? 300.0f : 200.0f);
