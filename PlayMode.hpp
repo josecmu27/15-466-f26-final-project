@@ -43,6 +43,30 @@ struct PlayMode : Mode {
 	static constexpr float camera_speed = 16.0f;
 	void clamp_camera();
 
+	struct RootPiece {
+		std::string name;
+		GLuint tex = 0;
+		glm::vec2 mn = glm::vec2(0.0f);
+		glm::vec2 mx = glm::vec2(0.0f);
+		bool unlocked = true;
+
+		bool has_button = false;
+		glm::vec2 button_px = glm::vec2(0.0f);
+		GLuint button_tex = 0;
+		glm::vec2 button_uv_min = glm::vec2(0.0f);
+		glm::vec2 button_uv_max = glm::vec2(1.0f);
+		glm::vec2 icon_half = glm::vec2(0.0f);
+	};
+	std::vector<RootPiece> roots;
+	static constexpr float roots_px_per_unit = 81.0f;
+	float upgrade_t = 0.0f;
+	int upgrade_hover = -1;
+	float base_heal_timer = 0.0f;
+	static constexpr float upgrade_button_size = 1.75f;
+	static constexpr float upgrade_troop_size = 2.9f;
+	void load_roots();
+	RootPiece *find_root(std::string const &name);
+
 	glm::mat4 clip_from_world(float aspect) const;
 	bool mouse_to_world(glm::vec3 &hit) const;
 	void refresh_hover();
@@ -63,6 +87,7 @@ struct PlayMode : Mode {
 	void draw_bar();
 	float drop_icon_aspect() const;
 	void draw_pause_overlay();
+	void draw_upgrade_view(glm::mat4 const &clip);
 	void draw_unit_stats();
 	void draw_match_clock();
 	void draw_victory_overlay();
@@ -110,6 +135,10 @@ struct PlayMode : Mode {
 	glm::vec2 water_uv_max_ = glm::vec2(1.0f);
 	glm::vec2 water_half_ = glm::vec2(0.2f);
 
+	GLuint seed_tex_ = 0;
+	glm::vec2 seed_uv_min_ = glm::vec2(0.0f);
+	glm::vec2 seed_uv_max_ = glm::vec2(1.0f);
+	glm::vec2 seed_half_ = glm::vec2(0.2f);
 
 	static constexpr float bar_frac_ = 0.16f;
 	static constexpr int cherry_cost_ = 2;

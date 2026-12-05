@@ -15,6 +15,13 @@ struct TroopDataAsset {
     float attack_radius = 1.0f;
     bool is_flying = false;
     bool can_hit_flying = false;
+    int base_heal = 0;
+
+    float damage_upgrade = 1.08f;
+    float speed_upgrade = 1.3f;
+    float health_upgrade = 1.1f;
+    float pickup_upgrade = 1.5f;
+    int base_heal_upgrade = 5;
 
     virtual ~TroopDataAsset() = default;
 };

@@ -150,7 +150,7 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	tree_ = tree;
 
 	glm::vec2 enemy_at = 0.5f * (World::get_world()->map.enemy_base_min() + World::get_world()->map.enemy_base_max());
-	auto enemy_tree = std::make_shared<Ranged>(enemy_at, &player_data.tree, Team::ENEMY_TREE);
+	auto enemy_tree = std::make_shared<Ranged>(enemy_at, &director_data.tree, Team::ENEMY_TREE);
 	World::get_world()->troops.emplace_back(enemy_tree);
 	enemy_tree_ = enemy_tree;
 
@@ -158,12 +158,17 @@ PlayMode::PlayMode(char const *level, bool practice) : practice_(practice) {
 	camera = tree_at;
 	clamp_camera();
 
+	load_roots();
+
 	player_data = base_data;
 	director_data = base_data;
 
 	// set initial resources amount
 	World::get_world()->add_player_resources(10);
 	World::get_world()->add_director_resources(10);
+	World::get_world()->add_player_seeds(2);
+	World::get_world()->add_director_seeds(2);
+	World::get_world()->map.place_range = 5.0f;
 
 	spawn_director = std::make_unique<SpawnDirector>(director_data, 15466, level_2 ? 300.0f : 200.0f);
 }
@@ -180,11 +185,19 @@ PlayMode::~PlayMode() {
 		release(anim.attack);
 		release(anim.carry);
 	}
+	for (auto &root : roots) {
+		if (root.tex != 0) glDeleteTextures(1, &root.tex);
+		if (root.button_tex != 0) glDeleteTextures(1, &root.button_tex);
+		root.button_tex = 0;
+		root.tex = 0;
+	}
 	if (projectile_tex_ != 0) glDeleteTextures(1, &projectile_tex_);
 	projectile_tex_ = 0;
 
 	if (water_tex_ != 0) glDeleteTextures(1, &water_tex_);
 	water_tex_ = 0;
+	if (seed_tex_ != 0) glDeleteTextures(1, &seed_tex_);
+	seed_tex_ = 0;
 
 	if (troop_vao_ != 0) glDeleteVertexArrays(1, &troop_vao_);
 	if (troop_vbo_ != 0) glDeleteBuffers(1, &troop_vbo_);
@@ -275,15 +288,19 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 	if (evt.type == SDL_EVENT_KEY_DOWN) {
 		switch(evt.key.scancode) {
 			case SDL_SCANCODE_W:
+			case SDL_SCANCODE_UP:
 				pan_up = true;
 				return true;
 			case SDL_SCANCODE_A:
+			case SDL_SCANCODE_LEFT:
 				pan_left = true;
 				return true;
 			case SDL_SCANCODE_S:
+			case SDL_SCANCODE_DOWN:
 				pan_down = true;
 				return true;
 			case SDL_SCANCODE_D:
+			case SDL_SCANCODE_RIGHT:
 				pan_right = true;
 				return true;
 			default: break;
@@ -292,15 +309,19 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 	if (evt.type == SDL_EVENT_KEY_UP) {
 		switch(evt.key.scancode) {
 			case SDL_SCANCODE_W:
+			case SDL_SCANCODE_UP:
 				pan_up = false;
 				return true;
 			case SDL_SCANCODE_A:
+			case SDL_SCANCODE_LEFT:
 				pan_left = false;
 				return true;
 			case SDL_SCANCODE_S:
+			case SDL_SCANCODE_DOWN:
 				pan_down = false;
 				return true;
 			case SDL_SCANCODE_D:
+			case SDL_SCANCODE_RIGHT:
 				pan_right = false;
 				return true;
 			default: break;
@@ -365,6 +386,46 @@ bool PlayMode::handle_event(SDL_Event const &evt, glm::uvec2 const &window_size_
 			return true;
 		}
 		return false;
+	}
+	if (paused_ && evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN && evt.button.button == SDL_BUTTON_LEFT) {
+		int i = upgrade_hover;
+		if (i >= 0 && ! roots[i].unlocked) {
+			std::string const &name = roots[i].name;
+			bool ready = false;
+			if (name[0] == 'c' || name[0] == 'h') {
+				if (name[1] == '1' || roots[i - 1].unlocked)
+					ready = true;
+			} else {
+				ready = true;
+			}
+			if (ready && World::get_world()->get_player_seeds() >= 1) {
+				World::get_world()->subtract_player_seeds(1);
+				roots[i].unlocked = true;
+				GameAudio::play(GameAudio::Sfx::UiConfirm);
+				TroopDataAsset *troop = nullptr;
+				switch (name[0]) {
+					case 'b': troop = &player_data.cherry; break;
+					case 'd': troop = &player_data.banana; break;
+					case 'e': troop = &player_data.pineapple; break;
+					case 'f': troop = &player_data.orange; break;
+					case 'g': troop = &player_data.blueberry; break;
+				}
+				if (troop) {
+					if (name[1] == '1') {
+						if (name[0] == 'g') player_data.blueberry.pickup_radius *= troop->pickup_upgrade;
+						else troop->attack_damage = int(troop->attack_damage * troop->damage_upgrade);
+					}
+					if (name[1] == '2') troop->movement_speed *= troop->speed_upgrade;
+					if (name[1] == '3') troop->max_health = int(troop->max_health * troop->health_upgrade);
+				}
+				if (name[0] == 'c') {
+					Map &map = World::get_world()->map;
+					map.place_range += map.place_range_upgrade;
+				}
+				if (name[0] == 'h') player_data.tree.base_heal += player_data.tree.base_heal_upgrade;
+			}
+		}
+		return true;
 	}
 	if (evt.type == SDL_EVENT_MOUSE_BUTTON_DOWN && evt.button.button == SDL_BUTTON_LEFT) {
 		mouse = glm::vec2(evt.button.x, evt.button.y);
@@ -500,6 +561,24 @@ void PlayMode::update(float elapsed) {
 		Mode::set_current(std::make_shared< PlayMode >(level_ascii, practice_));
 		return;
 	}
+
+	float upgrade_d = paused_ ? 1.0f : -1.0f;
+	upgrade_t = std::clamp(upgrade_t + elapsed * 3.0f * upgrade_d, 0.0f, 1.0f);
+
+	int u_hover = -1;
+	glm::vec3 hit;
+	if (paused_ && upgrade_t >= 1.0f && mouse_to_world(hit)) {
+		glm::vec2 tree = World::get_world()->map.base_center(false);
+		float tree_top = tree.y + World::get_world()->map.base_half().y;
+		glm::vec2 img_bl(tree.x - 1920.0f / roots_px_per_unit, tree_top - 1620.0f / roots_px_per_unit);
+		for (size_t i = 0; i < roots.size(); i++) {
+			if (roots[i].has_button) {
+				if (glm::distance(glm::vec2(hit), img_bl + roots[i].button_px) <= roots[i].icon_half.y) u_hover = int(i);
+			}
+		}
+	}
+	upgrade_hover = u_hover;
+
 	if (settings_.is_open()) return;
 
 	if (pan_left) camera.x -= elapsed * camera_speed;
@@ -540,6 +619,15 @@ void PlayMode::update(float elapsed) {
 	World::get_world()->update(battle_elapsed);
 	spawn_director->update(battle_elapsed);
 
+	base_heal_timer += battle_elapsed;
+	if (base_heal_timer >= 1.0f) {
+		base_heal_timer -= 1.0f;
+		auto tree = tree_.lock();
+		if (tree && !tree->is_dead()) tree->heal(tree->get_data_asset()->base_heal);
+		auto enemy_tree = enemy_tree_.lock();
+		if (enemy_tree && !enemy_tree->is_dead()) enemy_tree->heal(enemy_tree->get_data_asset()->base_heal);
+	}
+
 	if (enemy_tree_.expired()) {
 		won_ = true;
 		GameAudio::play_jingle(GameAudio::Jingle::Victory);
@@ -572,7 +660,7 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 	draw_troops(clip);
 	if (practice_) draw_practice_hints(clip);
 	if (Settings::film_effect) World::get_world()->map.draw_film(glm::mat4(1.0f), time_);
-	if (paused_) draw_pause_overlay();
+	if (upgrade_t > 0.0f) draw_upgrade_view(clip);
 	if (dragging_ && World::get_world()->map.can_place(hover_col, hover_row)) {
 		glm::u8vec4 ghost(255, 255, 255, 170);
 		CharacterAnim const *anim = find_anim(selected_troop_name(selected_troop), Team::BLUE);
@@ -606,7 +694,6 @@ void PlayMode::draw(glm::uvec2 const &drawable_size_) {
 	glViewport(0, 0, (GLsizei)drawable_size.x, (GLsizei)drawable_size.y);
 	draw_bar();
 	draw_unit_stats();
-	if (!practice_) draw_match_clock();
 	if (practice_) draw_practice_banner();
 	if (won_) draw_victory_overlay();
 	else if (lost_) draw_defeat_overlay();
@@ -625,15 +712,28 @@ glm::mat4 PlayMode::clip_from_world(float aspect) const {
 	if (half_w < half_h * aspect) half_w = half_h * aspect;
 	else half_h = half_w / aspect;
 
+	glm::vec2 normal_center;
+	float normal_half_h;
 	if (half_h <= max_view_half_h) {
 		float cx = 0.5f * (mn.x + mx.x);
 		float cy = 0.5f * (mn.y + mx.y);
-		return glm::ortho(cx - half_w, cx + half_w, cy - half_h, cy + half_h, -5.0f, 5.0f);
+		normal_center = glm::vec2(cx, cy);
+		normal_half_h = half_h;
+	} else {
+		normal_center = camera;
+		normal_half_h = max_view_half_h;
 	}
 
-	half_h = max_view_half_h;
-	half_w = half_h * aspect;
-	return glm::ortho(camera.x - half_w, camera.x + half_w, camera.y - half_h, camera.y + half_h, -5.0f, 5.0f);
+	glm::vec2 tree = World::get_world()->map.base_center(false);
+	float tree_top = tree.y + World::get_world()->map.base_half().y;
+	float pause_half_h = max_view_half_h;
+	glm::vec2 pause_center(tree.x, tree_top + margin - pause_half_h);
+
+	glm::vec2 blend_camera = glm::mix(normal_center, pause_center, upgrade_t);
+	float blend_h = glm::mix(normal_half_h, pause_half_h, upgrade_t);
+	float blend_w = blend_h * aspect;
+
+	return glm::ortho(blend_camera.x - blend_w, blend_camera.x + blend_w, blend_camera.y - blend_h, blend_camera.y + blend_h, -5.0f, 5.0f);
 }
 
 void PlayMode::clamp_camera() {
@@ -657,6 +757,8 @@ struct BarPlaces {
 	float side = 0.0f;
 	float coin_cx = 0.0f;
 	float coin_cy = 0.0f;
+	float seed_cx = 0.0f;
+	float seed_text_left = 0.0f;
 	float icon_w = 0.0f;
 	float icon_h = 0.0f;
 	float text_left = 0.0f;
@@ -676,6 +778,10 @@ BarPlaces bar_places(glm::uvec2 window, float bar_frac, float icon_aspect) {
 	p.coin_cx = pad + p.icon_w * 0.5f;
 	p.coin_cy = map_h + bar_h * 0.5f;
 	p.text_left = p.coin_cx + p.icon_w * 0.5f + gap;
+	float seed_text_w = 2.0f * p.text_h;
+	float seed_left = float(window.x) - pad - (p.icon_w + gap + seed_text_w);
+	p.seed_cx = seed_left + p.icon_w * 0.5f;
+	p.seed_text_left = p.seed_cx + p.icon_w * 0.5f + gap;
 	constexpr float resource_digits = 3.0f;
 	float text_w = resource_digits * p.text_h;
 
@@ -823,18 +929,18 @@ constexpr int kPracticeDropValue = 5;
 char const *practice_prompt(int lesson) {
 	switch (lesson) {
 		case 0: return "Drag the cherry from the bar onto your side.";
-		case 1: return "Drag a box around the cherry to select it.";
+		case 1: return "Note that the cherry cost water. Drag a box around the cherry to select it.";
 		case 2: return "Right-click open ground. The flag is one example.";
 		case 3: return "Right-click the enemy cherry to attack it.";
-		case 4: return "Drag a blueberry onto your side. It gathers water drops.";
-		case 5: return "It hauls the water drop home for resources.";
-		default: return "Destroy the enemy tree on the right to win.";
+		case 4: return "Drag a blueberry onto your side. It gathers water drops and seeds.";
+		case 5: return "It hauls the resource home.";
+		default: return "Destroy the enemy tree on the right to win. On a larger map, use WASD/arrow keys to see.";
 	}
 }
 
 // Shown under the main line once resources matter, and again on the summary.
 char const *practice_aside(int lesson) {
-	if (lesson == 5 || lesson >= kPracticeSummary) return "In a match, resources cap at 10.";
+	if (lesson == 5 || lesson >= kPracticeSummary) return "In a match, resources cap at 10. You can press spacebar to spend seeds on upgrades.";
 	return nullptr;
 }
 
@@ -1271,6 +1377,67 @@ void PlayMode::load_sprite_png(std::string const &file, GLuint &tex, glm::vec2 &
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void PlayMode::load_roots() {
+	static char const *names[] = {
+		"a",
+		"b1","b2","b3",
+		"c1","c2","c3",
+		"d1","d2","d3",
+		"e1","e2","e3",
+		"f1","f2","f3",
+		"g1","g2","g3",
+		"h1","h2","h3",
+	};
+	static glm::vec2 const positions[] = {
+		{0, 0},
+		{221, 1234},  {458, 1247},  {627, 1245},
+		{863, 780},   {849, 1071},  {845, 1355},
+		{1074, 1230}, {1219, 1236}, {1433, 1226},
+		{1681, 1203}, {1922, 1221}, {2141, 1225},
+		{2332, 1267}, {2539, 1270}, {2758, 1261},
+		{2961, 1255}, {3137, 1263}, {3317, 1261},
+		{3521, 961},  {3521, 1218}, {3507, 1432},
+	};
+	for (int i = 0; i < 22; i++) {
+		char const *name = names[i];
+		glm::uvec2 size(0);
+		std::vector<glm::u8vec4> pixels;
+		load_png(data_path(std::string("roots/") + name + ".png"), &size, &pixels, LowerLeftOrigin);
+
+		RootPiece piece;
+		piece.name = name;
+		piece.mn = glm::vec2(0.0f);
+		piece.mx = glm::vec2(size) / roots_px_per_unit;
+
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		glGenTextures(1, &piece.tex);
+		glBindTexture(GL_TEXTURE_2D, piece.tex);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, (GLsizei)size.x, (GLsizei)size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, 0);
+
+		if (name[0] != 'a') {
+			piece.has_button = true;
+			piece.button_px = glm::vec2(positions[i].x, 1620.0f - positions[i].y) / roots_px_per_unit;
+			load_sprite_png("upgrades/" + std::string(name) + ".png", piece.button_tex, piece.button_uv_min, piece.button_uv_max, piece.icon_half, upgrade_button_size);
+			piece.unlocked = false;
+		}
+
+		roots.push_back(piece);
+	}
+}
+
+PlayMode::RootPiece *PlayMode::find_root(std::string const &name) {
+	for (auto &root : roots) {
+		if (root.name == name) return &root;
+	}
+	return nullptr;
+}
+
 float PlayMode::load_frames(std::string const &prefix, int count, GLuint *tex, glm::vec2 &uv_min, glm::vec2 &uv_max, glm::vec2 &half, glm::vec2 &offset, float px_scale) {
 	struct Image {
 		glm::uvec2 size = glm::uvec2(0);
@@ -1414,6 +1581,7 @@ void PlayMode::load_troop_sprite() {
 	for (auto const &desc : roster) load_character(desc);
 	load_sprite_png("Projectiles/banana_projectile.png", projectile_tex_, projectile_uv_min_, projectile_uv_max_, projectile_half_, 0.2f);
 	load_sprite_png("Resources/water_drop.png", water_tex_, water_uv_min_, water_uv_max_, water_half_, 0.4f);
+	load_sprite_png("Resources/seed.png", seed_tex_, seed_uv_min_, seed_uv_max_, seed_half_, 0.4f);
 
 	glGenBuffers(1, &troop_vbo_);
 	glGenVertexArrays(1, &troop_vao_);
@@ -1642,6 +1810,7 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 	if (water_tex_ != 0) {
 		for (auto const &drop : World::get_world()->water_drops) {
 			if (!drop) continue;
+			if (drop->is_seed) continue;
 			glm::vec2 c = drop->position + glm::vec2(0.0f, 0.45f);
 			float y = c.y - water_half_.y;
 			if (drop->being_carried) {
@@ -1655,6 +1824,25 @@ void PlayMode::draw_troops(glm::mat4 const &clip_from_world) {
 				}
 			}
 			push_quad(y, water_tex_, c - water_half_, c + water_half_, water_uv_min_.x, water_uv_max_.x, water_uv_min_.y, water_uv_max_.y, white);
+		}
+	}
+	if (seed_tex_ != 0) {
+		for (auto const &drop : World::get_world()->water_drops) {
+			if (!drop) continue;
+			if (!drop->is_seed) continue;
+			glm::vec2 c = drop->position + glm::vec2(0.0f, 0.45f);
+			float y = c.y - seed_half_.y;
+			if (drop->being_carried) {
+				for (auto const &troop : World::get_world()->troops) {
+					Collector *collector = dynamic_cast<Collector *>(troop.get());
+					if (collector == nullptr) continue;
+					auto held = collector->carried_drop();
+					if (held.get() != drop.get()) continue;
+					y = foot_y(troop.get());
+					break;
+				}
+			}
+			push_quad(y, seed_tex_, c - seed_half_, c + seed_half_, seed_uv_min_.x, seed_uv_max_.x, seed_uv_min_.y, seed_uv_max_.y, white);
 		}
 	}
 	std::stable_sort(quads.begin(), quads.end(), [](SpriteQuad const &a, SpriteQuad const &b) {
@@ -1902,6 +2090,13 @@ void PlayMode::draw_troop_description() {
 	glDisable(GL_BLEND);
 }
 
+std::string match_clock_text(float seconds) {
+	int total = std::max(0, (int)std::floor(seconds));
+	int minutes = total / 60;
+	int secs = total % 60;
+	return std::to_string(minutes) + ":" + (secs < 10 ? "0" : "") + std::to_string(secs);
+}
+
 // Counts living fighters on each side; the trees are bases, so they aren't included.
 void PlayMode::draw_unit_stats() {
 	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
@@ -1930,10 +2125,14 @@ void PlayMode::draw_unit_stats() {
 		std::string text;
 		glm::vec2 anchor_left;
 		glm::u8vec4 fill;
+		glm::u8vec4 text_color;
 	};
-	Chip chips[2] = {
-		{"BLUE " + std::to_string(blues), chip_center(0), glm::u8vec4(36, 84, 176, 235)},
-		{"RED " + std::to_string(reds), chip_center(1), glm::u8vec4(176, 42, 48, 235)},
+	glm::u8vec4 cream(255, 236, 196, 255);
+
+	Chip chips[3] = {
+		{match_clock_text(played_seconds_), chip_center(0), glm::u8vec4(236, 222, 186, 235),  glm::u8vec4(27, 16, 18, 255)},
+		{"BLUE " + std::to_string(blues), chip_center(1), glm::u8vec4(36, 84, 176, 235), cream},
+		{"RED " + std::to_string(reds), chip_center(2), glm::u8vec4(176, 42, 48, 235), cream},
 	};
 
 	float px_w = 2.0f / float(window_size.x);
@@ -1942,8 +2141,8 @@ void PlayMode::draw_unit_stats() {
 	float pad_x = text_px * 0.42f;
 	float pad_y = text_px * 0.22f;
 	std::vector< ColorVertex > chips_mesh;
-	glm::vec3 anchors[2];
-	for (int i = 0; i < 2; ++i) {
+	glm::vec3 anchors[std::size(chips)];
+	for (size_t i = 0; i < std::size(chips); ++i) {
 		float advance = 0.0f;
 		ui_font->layout(chips[i].text, &advance);
 		float text_w = advance * scale;
@@ -1975,60 +2174,9 @@ void PlayMode::draw_unit_stats() {
 		TextRenderer renderer(glm::mat4(1.0f));
 		glm::vec3 x_axis(scale * px_w, 0.0f, 0.0f);
 		glm::vec3 y_axis(0.0f, scale * px_h, 0.0f);
-		glm::u8vec4 cream(255, 236, 196, 255);
-		renderer.draw_text(*ui_font, chips[0].text, anchors[0], x_axis, y_axis, cream);
-		renderer.draw_text(*ui_font, chips[1].text, anchors[1], x_axis, y_axis, cream);
-	}
-	glDisable(GL_BLEND);
-}
-
-std::string match_clock_text(float seconds) {
-	int total = std::max(0, (int)std::floor(seconds));
-	int minutes = total / 60;
-	int secs = total % 60;
-	return std::to_string(minutes) + ":" + (secs < 10 ? "0" : "") + std::to_string(secs);
-}
-
-void PlayMode::draw_match_clock() {
-	if (bar_vao_ == 0 || window_size.x == 0 || window_size.y == 0) return;
-
-	std::string text = match_clock_text(played_seconds_);
-	float text_px = float(window_size.y) * 0.04f;
-	float advance = 0.0f;
-	ui_font->layout(text, &advance);
-	float scale = text_px / float(ui_font->pixel_height);
-	float text_w = advance * scale;
-	float pad_x = text_px * 0.55f;
-	float pad_y = text_px * 0.28f;
-	float px_w = 2.0f / float(window_size.x);
-	float px_h = 2.0f / float(window_size.y);
-	float top = text_px * 0.45f;
-	float cy = 1.0f - (top + text_px * 0.5f) * px_h;
-	glm::vec2 mn(-(text_w * 0.5f + pad_x) * px_w, cy - (text_px * 0.5f + pad_y) * px_h);
-	glm::vec2 mx( (text_w * 0.5f + pad_x) * px_w, cy + (text_px * 0.5f + pad_y) * px_h);
-
-	glm::u8vec4 fill(236, 222, 186, 235);
-	glm::u8vec4 glyph(27, 16, 18, 255);
-	std::vector< ColorVertex > mesh;
-	add_round_rect(mesh, mn, mx, pad_y * px_w, pad_y * px_h, glm::u8vec4(27, 16, 18, 255));
-	float inset = text_px * 0.06f;
-	add_round_rect(mesh, mn + glm::vec2(inset * px_w, inset * px_h), mx - glm::vec2(inset * px_w, inset * px_h), pad_y * px_w, pad_y * px_h, fill);
-
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glBindBuffer(GL_ARRAY_BUFFER, bar_vbo_);
-	glBufferData(GL_ARRAY_BUFFER, mesh.size() * sizeof(ColorVertex), mesh.data(), GL_DYNAMIC_DRAW);
-	glUseProgram(color_program->program);
-	glBindVertexArray(bar_vao_);
-	glUniformMatrix4fv(color_program->OBJECT_TO_CLIP_mat4, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
-	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mesh.size());
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glUseProgram(0);
-	{
-		TextRenderer renderer(glm::mat4(1.0f));
-		glm::vec3 anchor(-0.5f * text_w * px_w, cy - kFontCapCenter * text_px * px_h, 0.0f);
-		renderer.draw_text(*ui_font, text, anchor, glm::vec3(scale * px_w, 0.0f, 0.0f), glm::vec3(0.0f, scale * px_h, 0.0f), glyph);
+		for (size_t i = 0; i < std::size(chips); i++) {
+			renderer.draw_text(*ui_font, chips[i].text, anchors[i], x_axis, y_axis, chips[i].text_color);
+		}
 	}
 	glDisable(GL_BLEND);
 }
@@ -2165,14 +2313,15 @@ void PlayMode::draw_gear_button() {
 	glDisable(GL_BLEND);
 }
 
-// Drawn in the map viewport's clip space, so the bottom bar stays undimmed.
-void PlayMode::draw_pause_overlay() {
+void PlayMode::draw_upgrade_view(glm::mat4 const &clip) {
 	if (bar_vao_ == 0) return;
+	float alpha = 255.0f * upgrade_t;
 
 	struct ColorVertex {
 		glm::vec3 Position;
 		glm::u8vec4 Color;
 	};
+	glm::u8vec4 black(0, 0, 0, alpha);
 	std::vector< ColorVertex > verts;
 	auto rect = [&](glm::vec2 mn, glm::vec2 mx, glm::u8vec4 color) {
 		verts.push_back({glm::vec3(mn.x, mn.y, 0.0f), color});
@@ -2183,19 +2332,7 @@ void PlayMode::draw_pause_overlay() {
 		verts.push_back({glm::vec3(mn.x, mx.y, 0.0f), color});
 	};
 
-	rect(glm::vec2(-1.0f), glm::vec2(1.0f), glm::u8vec4(12, 6, 4, 90));
-
-	// Two-bar pause icon, top center. Widths are divided by aspect so it isn't stretched.
-	float aspect = map_aspect();
-	glm::vec2 half(0.03f / aspect, 0.08f);
-	float offset = 0.055f / aspect;
-	float icon_y = 0.84f;
-	glm::vec2 shadow(0.008f / aspect, -0.008f);
-	for (float side : {-1.0f, 1.0f}) {
-		glm::vec2 c(side * offset, icon_y);
-		rect(c - half + shadow, c + half + shadow, glm::u8vec4(27, 16, 18, 200));
-		rect(c - half, c + half, glm::u8vec4(255, 236, 196, 255));
-	}
+	rect(glm::vec2(-1.0f), glm::vec2(1.0f), black);
 
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
@@ -2210,6 +2347,51 @@ void PlayMode::draw_pause_overlay() {
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glUseProgram(0);
 	glDisable(GL_BLEND);
+
+	glm::vec2 tree = World::get_world()->map.base_center(false);
+	float tree_top = tree.y + World::get_world()->map.base_half().y;
+	glm::vec2 img_bl(tree.x - 1920.0f / roots_px_per_unit, tree_top - 1620.0f / roots_px_per_unit);
+	glm::u8vec4 tint(255, 255, 255, alpha);
+	for (auto const &root : roots) {
+		if (! root.unlocked) continue;
+		glm::vec2 mn = img_bl + root.mn;
+		glm::vec2 mx = img_bl + root.mx;
+		draw_sprite(clip, 0.5f * (mn + mx), 0.5f * (mx - mn), tint, root.tex, glm::vec2(0.0f), glm::vec2(1.0f));
+	}
+
+	static char const *troops[] = {
+		"CherryBrawler",
+		"BananaRanged",
+		"PineappleHealer",
+		"OrangeFlyer",
+		"BlueberryCollector"
+	};
+	static glm::vec2 const positions[] = {
+		glm::vec2(412, 1000),
+		glm::vec2(1237, 978),
+		glm::vec2(1935, 935),
+		glm::vec2(2558, 1006),
+		glm::vec2(3132, 989)
+	};
+
+	for (size_t i = 0; i < std::size(troops); i++) {
+		CharacterAnim const *anim = find_anim(troops[i], Team::BLUE);
+		glm::vec2 half = anim->walk.half * (0.5f * upgrade_troop_size / anim->walk.half.y);
+		glm::vec2 foot = img_bl + glm::vec2(positions[i].x, 1620.0f - positions[i].y) / roots_px_per_unit;
+		draw_sprite(clip, foot + glm::vec2(0.0f, half.y), half, tint, anim->walk.frames[0], anim->walk.uv_min, anim->walk.uv_max);
+	}
+
+	for (size_t i = 0; i < roots.size(); i++) {
+		RootPiece const &root = roots[i];
+		if (root.has_button) {
+			float grow = (int(i) == upgrade_hover && !root.unlocked) ? 1.15f : 1.0f;
+			uint8_t shade = root.unlocked ? 255 : 120;
+			glm::u8vec4 button_tint(shade, shade, shade, alpha);
+			draw_sprite(clip, img_bl + root.button_px, root.icon_half * grow, button_tint, root.button_tex, root.button_uv_min, root.button_uv_max);
+		}
+	}
+
+	World::get_world()->map.draw_bases(clip);
 }
 
 float PlayMode::drop_icon_aspect() const {
@@ -2399,10 +2581,17 @@ void PlayMode::draw_bar() {
 			glDisable(GL_SCISSOR_TEST);
 		}
 	}
+	if (seed_tex_ != 0) {
+		glm::vec2 seed_center(ndc_x(place.seed_cx), coin_cy);
+		glm::vec2 seed_half(ndc_w(place.icon_w * 0.5f), ndc_h(place.icon_h * 0.5f));
+		draw_sprite(glm::mat4(1.0f), seed_center, seed_half, glm::u8vec4(255, 255, 255, 255), seed_tex_, seed_uv_min_, seed_uv_max_);
+	}
 
 	std::string label = std::to_string(World::get_world()->get_player_resources());
+	std::string seed_label = std::to_string(World::get_world()->get_player_seeds());
 	float text_h = ndc_h(place.text_h);
 	glm::vec3 anchor(ndc_x(place.text_left), coin_cy - kFontCapCenter * text_h, 0.0f);
+	glm::vec3 seed_anchor(ndc_x(place.seed_text_left), coin_cy - kFontCapCenter * text_h, 0.0f);
 	glm::u8vec4 ink(255, 236, 196, 255);
 	float scale_x = ndc_w(place.text_h) / float(ui_font->pixel_height);
 	float scale_y = text_h / float(ui_font->pixel_height);
@@ -2411,6 +2600,7 @@ void PlayMode::draw_bar() {
 	{
 		TextRenderer renderer(glm::mat4(1.0f));
 		renderer.draw_text(*ui_font, label, anchor, glm::vec3(scale_x, 0.0f, 0.0f), glm::vec3(0.0f, scale_y, 0.0f), ink);
+		renderer.draw_text(*ui_font, seed_label, seed_anchor, glm::vec3(scale_x, 0.0f, 0.0f), glm::vec3(0.0f, scale_y, 0.0f), ink);
 	}
 	glDisable(GL_BLEND);
 
